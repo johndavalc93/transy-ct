@@ -10,6 +10,7 @@ import {
   CheckCircle2,
   Play,
   Flag,
+  ExternalLink,
   Clock,
   User,
   RefreshCw,
@@ -49,7 +50,8 @@ export default function App() {
 
   const mapContainerRef = useRef(null);
   const mapInstanceRef = useRef(null);
-  const markerRef = useRef(null);
+  const driverMarkerRef = useRef(null);
+  const routeLayerRef = useRef(null);
 
   const handleUnlock = (e) => {
     e.preventDefault();
@@ -120,33 +122,112 @@ export default function App() {
     return () => navigator.geolocation.clearWatch(watchId);
   }, [unlocked]);
 
+  const getPickupText = (r) =>
+    r?.pickup_address ||
+    r?.origin_address ||
+    r?.pickup_location ||
+    r?.pickup ||
+    r?.origin ||
+    r?.from_address ||
+    r?.origen ||
+    'Origen no especificado';
+
+  const getDropoffText = (r) =>
+    r?.dropoff_address ||
+    r?.destination_address ||
+    r?.dropoff_location ||
+    r?.dropoff ||
+    r?.destination ||
+    r?.to_address ||
+    r?.destino ||
+    'Destino no especificado';
+
+  const getPickupCoords = (r) => {
+    const lat = r?.pickup_lat ?? r?.origin_lat ?? r?.from_lat;
+    const lng = r?.pickup_lng ?? r?.pickup_lon ?? r?.origin_lng ?? r?.from_lng;
+    return lat != null && lng != null ? [Number(lat), Number(lng)] : null;
+  };
+
+  const getDropoffCoords = (r) => {
+    const lat = r?.dropoff_lat ?? r?.destination_lat ?? r?.to_lat;
+    const lng = r?.dropoff_lng ?? r?.dropoff_lon ?? r?.destination_lng ?? r?.to_lng;
+    return lat != null && lng != null ? [Number(lat), Number(lng)] : null;
+  };
+
+  const buildNavUrl = (coords, addressText, provider = 'google') => {
+    const target = coords ? `${coords[0]},${coords[1]}` : encodeURIComponent(addressText);
+    if (provider === 'apple') {
+      return `https://maps.apple.com/?daddr=${target}&dirflg=d`;
+    }
+    if (provider === 'waze') {
+      return coords
+        ? `https://waze.com/ul?ll=${coords[0]},${coords[1]}&navigate=yes`
+        : `https://waze.com/ul?q=${encodeURIComponent(addressText)}&navigate=yes`;
+    }
+    return `https://www.google.com/maps/dir/?api=1&destination=${target}&travelmode=driving`;
+  };
+
+  const completedCount = rides.filter((r) => r.status === 'completed').length;
+  const activeRide = rides.find((r) =>
+    ['accepted', 'arrived', 'in_progress'].includes(r.status)
+  );
+  const availableRides = isOnline
+    ? rides.filter((r) => ['pending', 'requested'].includes(r.status))
+    : [];
+
   useEffect(() => {
     if (!unlocked || !mapContainerRef.current) return;
 
     if (!mapInstanceRef.current) {
       mapInstanceRef.current = L.map(mapContainerRef.current, {
-        zoomControl: false,
+        zoomControl: true,
       }).setView(driverCoords, 13);
 
-      L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
-        attribution: '&copy; OpenStreetMap',
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        attribution: '&copy; OpenStreetMap contributors',
+        maxZoom: 19,
       }).addTo(mapInstanceRef.current);
 
-      markerRef.current = L.circleMarker(driverCoords, {
+      driverMarkerRef.current = L.circleMarker(driverCoords, {
         radius: 8,
-        fillColor: '#38bdf8',
+        fillColor: '#0284c7',
         color: '#ffffff',
         weight: 2,
         opacity: 1,
-        fillOpacity: 0.95,
-      }).addTo(mapInstanceRef.current);
-    } else {
-      mapInstanceRef.current.setView(driverCoords, mapInstanceRef.current.getZoom());
-      if (markerRef.current) {
-        markerRef.current.setLatLng(driverCoords);
+        fillOpacity: 1,
+      })
+        .bindPopup('Tu ubicación')
+        .addTo(mapInstanceRef.current);
+
+      routeLayerRef.current = L.layerGroup().addTo(mapInstanceRef.current);
+    } else if (driverMarkerRef.current) {
+      driverMarkerRef.current.setLatLng(driverCoords);
+    }
+
+    if (routeLayerRef.current) {
+      routeLayerRef.current.clearLayers();
+      const targetRide = activeRide || availableRides[0];
+      const pCoords = getPickupCoords(targetRide);
+      const dCoords = getDropoffCoords(targetRide);
+      const points = [driverCoords];
+
+      if (pCoords) {
+        L.marker(pCoords).bindPopup(`Recogida: ${getPickupText(targetRide)}`).addTo(routeLayerRef.current);
+        points.push(pCoords);
+      }
+      if (dCoords) {
+        L.marker(dCoords).bindPopup(`Destino: ${getDropoffText(targetRide)}`).addTo(routeLayerRef.current);
+        points.push(dCoords);
+      }
+
+      if (points.length > 1) {
+        L.polyline(points, { color: '#10b981', weight: 4 }).addTo(routeLayerRef.current);
+        mapInstanceRef.current.fitBounds(L.latLngBounds(points), { padding: [30, 30] });
+      } else {
+        mapInstanceRef.current.setView(driverCoords, 13);
       }
     }
-  }, [unlocked, driverCoords]);
+  }, [unlocked, driverCoords, activeRide, availableRides.length]);
 
   const updateStatus = async (id, status) => {
     const { error } = await supabase.from('rides').update({ status }).eq('id', id);
@@ -185,9 +266,7 @@ export default function App() {
               placeholder="Ingresa tu PIN"
               className="w-full bg-slate-950 border border-slate-800 focus:border-sky-500 rounded-xl px-4 py-3 text-white outline-none"
             />
-            {pinError && (
-              <p className="text-xs text-rose-400 mt-2">PIN incorrecto.</p>
-            )}
+            {pinError && <p className="text-xs text-rose-400 mt-2">PIN incorrecto.</p>}
           </div>
 
           <button
@@ -201,13 +280,17 @@ export default function App() {
     );
   }
 
-  const completedCount = rides.filter((r) => r.status === 'completed').length;
-  const activeRide = rides.find((r) =>
-    ['accepted', 'arrived', 'in_progress'].includes(r.status)
-  );
-  const availableRides = isOnline
-    ? rides.filter((r) => ['pending', 'requested'].includes(r.status))
-    : [];
+  const isEnRouteToPickup = activeRide?.status === 'accepted' || activeRide?.status === 'arrived';
+  const navCoords = activeRide
+    ? isEnRouteToPickup
+      ? getPickupCoords(activeRide)
+      : getDropoffCoords(activeRide)
+    : null;
+  const navAddress = activeRide
+    ? isEnRouteToPickup
+      ? getPickupText(activeRide)
+      : getDropoffText(activeRide)
+    : '';
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col">
@@ -255,7 +338,7 @@ export default function App() {
           </div>
         )}
 
-        <div className="rounded-2xl overflow-hidden border border-slate-800 h-52 relative bg-slate-900">
+        <div className="rounded-2xl overflow-hidden border border-slate-800 h-56 relative bg-slate-900">
           <div ref={mapContainerRef} className="w-full h-full" />
         </div>
 
@@ -293,12 +376,49 @@ export default function App() {
             <div className="space-y-2 text-xs text-slate-300 bg-slate-950/70 p-3.5 rounded-xl border border-slate-800/80">
               <p className="flex items-center gap-2">
                 <MapPin className="w-4 h-4 text-emerald-400 shrink-0" />
-                <span>{activeRide.pickup_address || activeRide.origin || 'Origen'}</span>
+                <span>{getPickupText(activeRide)}</span>
               </p>
               <p className="flex items-center gap-2">
                 <Navigation className="w-4 h-4 text-rose-400 shrink-0" />
-                <span>{activeRide.dropoff_address || activeRide.destination || 'Destino'}</span>
+                <span>{getDropoffText(activeRide)}</span>
               </p>
+            </div>
+
+            <div className="bg-slate-950/80 border border-slate-800 rounded-xl p-3 space-y-2">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-amber-400">
+                {isEnRouteToPickup
+                  ? '1. Navegar hasta el cliente (Recogida)'
+                  : '2. Navegar hasta el destino del viaje'}
+              </p>
+              <div className="grid grid-cols-3 gap-2">
+                <a
+                  href={buildNavUrl(navCoords, navAddress, 'google')}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold py-2.5 px-2 rounded-lg flex items-center justify-center gap-1.5 transition"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  Google Maps
+                </a>
+                <a
+                  href={buildNavUrl(navCoords, navAddress, 'apple')}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold py-2.5 px-2 rounded-lg flex items-center justify-center gap-1.5 transition"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  Apple Maps
+                </a>
+                <a
+                  href={buildNavUrl(navCoords, navAddress, 'waze')}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold py-2.5 px-2 rounded-lg flex items-center justify-center gap-1.5 transition"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  Waze
+                </a>
+              </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -308,7 +428,7 @@ export default function App() {
                   className="bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold py-3 rounded-xl flex items-center justify-center gap-2 transition"
                 >
                   <Play className="w-4 h-4" />
-                  Iniciar Viaje
+                  Pasajero a bordo (Iniciar Viaje)
                 </button>
               )}
 
@@ -372,11 +492,11 @@ export default function App() {
                 <div className="space-y-1.5 text-xs text-slate-300">
                   <p className="flex items-center gap-2">
                     <MapPin className="w-4 h-4 text-emerald-400 shrink-0" />
-                    <span>{ride.pickup_address || ride.origin || 'Origen'}</span>
+                    <span>{getPickupText(ride)}</span>
                   </p>
                   <p className="flex items-center gap-2">
                     <Navigation className="w-4 h-4 text-rose-400 shrink-0" />
-                    <span>{ride.dropoff_address || ride.destination || 'Destino'}</span>
+                    <span>{getDropoffText(ride)}</span>
                   </p>
                 </div>
 
