@@ -52,6 +52,7 @@ export default function App() {
   const mapInstanceRef = useRef(null);
   const driverMarkerRef = useRef(null);
   const routeLayerRef = useRef(null);
+  const lastRouteKeyRef = useRef('');
 
   const handleUnlock = (e) => {
     e.preventDefault();
@@ -203,31 +204,80 @@ export default function App() {
     } else if (driverMarkerRef.current) {
       driverMarkerRef.current.setLatLng(driverCoords);
     }
+  }, [unlocked, driverCoords]);
 
-    if (routeLayerRef.current) {
-      routeLayerRef.current.clearLayers();
-      const targetRide = activeRide || availableRides[0];
-      const pCoords = getPickupCoords(targetRide);
-      const dCoords = getDropoffCoords(targetRide);
-      const points = [driverCoords];
+  useEffect(() => {
+    if (!unlocked || !mapInstanceRef.current || !routeLayerRef.current) return;
 
-      if (pCoords) {
-        L.marker(pCoords).bindPopup(`Recogida: ${getPickupText(targetRide)}`).addTo(routeLayerRef.current);
-        points.push(pCoords);
-      }
-      if (dCoords) {
-        L.marker(dCoords).bindPopup(`Destino: ${getDropoffText(targetRide)}`).addTo(routeLayerRef.current);
-        points.push(dCoords);
-      }
+    const targetRide = activeRide || availableRides[0];
+    const pCoords = getPickupCoords(targetRide);
+    const dCoords = getDropoffCoords(targetRide);
 
-      if (points.length > 1) {
-        L.polyline(points, { color: '#10b981', weight: 4 }).addTo(routeLayerRef.current);
-        mapInstanceRef.current.fitBounds(L.latLngBounds(points), { padding: [30, 30] });
-      } else {
-        mapInstanceRef.current.setView(driverCoords, 13);
-      }
+    const routeKey = targetRide
+      ? `${targetRide.id}-${pCoords?.join(',')}-${dCoords?.join(',')}`
+      : 'none';
+
+    if (lastRouteKeyRef.current === routeKey) return;
+    lastRouteKeyRef.current = routeKey;
+
+    routeLayerRef.current.clearLayers();
+
+    if (!pCoords && !dCoords) {
+      mapInstanceRef.current.setView(driverCoords, 13);
+      return;
     }
-  }, [unlocked, driverCoords, activeRide, availableRides.length]);
+
+    if (pCoords) {
+      L.marker(pCoords)
+        .bindPopup(`Recogida: ${getPickupText(targetRide)}`)
+        .addTo(routeLayerRef.current);
+    }
+    if (dCoords) {
+      L.marker(dCoords)
+        .bindPopup(`Destino: ${getDropoffText(targetRide)}`)
+        .addTo(routeLayerRef.current);
+    }
+
+    const drawRoadRoute = async () => {
+      if (pCoords && dCoords) {
+        try {
+          const url = `https://router.project-osrm.org/route/v1/driving/${pCoords[1]},${pCoords[0]};${dCoords[1]},${dCoords[0]}?overview=full&geometries=geojson`;
+          const res = await fetch(url);
+          const json = await res.json();
+
+          if (json.routes && json.routes[0]?.geometry?.coordinates) {
+            const roadLatLngs = json.routes[0].geometry.coordinates.map(
+              ([lng, lat]) => [lat, lng]
+            );
+            const roadPolyline = L.polyline(roadLatLngs, {
+              color: '#10b981',
+              weight: 4,
+            }).addTo(routeLayerRef.current);
+
+            mapInstanceRef.current.fitBounds(roadPolyline.getBounds(), {
+              padding: [30, 30],
+            });
+            return;
+          }
+        } catch {
+          // Respaldo si OSRM tarda o no responde
+        }
+
+        const fallbackLine = L.polyline([pCoords, dCoords], {
+          color: '#10b981',
+          weight: 4,
+        }).addTo(routeLayerRef.current);
+        mapInstanceRef.current.fitBounds(fallbackLine.getBounds(), {
+          padding: [30, 30],
+        });
+      } else {
+        const single = pCoords || dCoords;
+        mapInstanceRef.current.setView(single, 13);
+      }
+    };
+
+    drawRoadRoute();
+  }, [unlocked, activeRide, availableRides]);
 
   const updateStatus = async (id, status) => {
     const { error } = await supabase.from('rides').update({ status }).eq('id', id);
