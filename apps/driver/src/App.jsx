@@ -1,52 +1,71 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { createClient } from '@supabase/supabase-js';
 import {
-  ShieldCheck,
-  DollarSign,
-  Car,
-  Clock,
-  CheckCircle2,
-  XCircle,
-  Trash2,
-  RefreshCw,
-  LogOut,
   MapPin,
-  Navigation
+  Navigation,
+  Car,
+  AlertCircle,
+  Power,
+  Lock,
+  CheckCircle2,
+  Play,
+  Flag,
+  Clock,
+  User,
+  RefreshCw,
+  XCircle
 } from 'lucide-react';
+import L from 'leaflet';
+import 'leaflet/dist/leaflet.css';
+
+delete L.Icon.Default.prototype._getIconUrl;
+L.Icon.Default.mergeOptions({
+  iconRetinaUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon-2x.png',
+  iconUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon.png',
+  shadowUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png',
+});
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
 const supabase = createClient(supabaseUrl, supabaseAnonKey);
 
-const ADMIN_PIN = '2026';
+const DRIVER_PIN = '2026';
 
 export default function App() {
-  const [authenticated, setAuthenticated] = useState(
-    () => localStorage.getItem('transy_admin_auth') === 'true'
+  const [unlocked, setUnlocked] = useState(
+    () => sessionStorage.getItem('transy_driver_auth') === '1'
   );
   const [pinInput, setPinInput] = useState('');
   const [pinError, setPinError] = useState(false);
 
+  const [isOnline, setIsOnline] = useState(
+    () => localStorage.getItem('transy_driver_online') !== '0'
+  );
   const [rides, setRides] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
   const [dbError, setDbError] = useState(null);
-  const [filter, setFilter] = useState('all');
+  const [gpsStatus, setGpsStatus] = useState('Buscando GPS...');
+  const [driverCoords, setDriverCoords] = useState([41.3839, -72.9026]);
 
-  const handleLogin = (e) => {
+  const mapContainerRef = useRef(null);
+  const mapInstanceRef = useRef(null);
+  const markerRef = useRef(null);
+
+  const handleUnlock = (e) => {
     e.preventDefault();
-    if (pinInput === ADMIN_PIN) {
-      setAuthenticated(true);
-      localStorage.setItem('transy_admin_auth', 'true');
+    if (pinInput === DRIVER_PIN) {
+      setUnlocked(true);
+      sessionStorage.setItem('transy_driver_auth', '1');
       setPinError(false);
     } else {
       setPinError(true);
     }
   };
 
-  const handleLogout = () => {
-    setAuthenticated(false);
-    localStorage.removeItem('transy_admin_auth');
-    setPinInput('');
+  const toggleOnline = () => {
+    const next = !isOnline;
+    setIsOnline(next);
+    localStorage.setItem('transy_driver_online', next ? '1' : '0');
   };
 
   const fetchRides = async () => {
@@ -66,11 +85,11 @@ export default function App() {
   };
 
   useEffect(() => {
-    if (!authenticated) return;
+    if (!unlocked) return;
     fetchRides();
 
     const channel = supabase
-      .channel('rides-realtime-admin')
+      .channel('rides-realtime-driver')
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'rides' },
@@ -81,91 +100,126 @@ export default function App() {
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [authenticated]);
+  }, [unlocked]);
 
-  const updateRideStatus = async (id, status) => {
-    await supabase.from('rides').update({ status }).eq('id', id);
-    fetchRides();
+  useEffect(() => {
+    if (!unlocked || !navigator.geolocation) return;
+
+    const watchId = navigator.geolocation.watchPosition(
+      (pos) => {
+        const coords = [pos.coords.latitude, pos.coords.longitude];
+        setDriverCoords(coords);
+        setGpsStatus('GPS en vivo activo');
+      },
+      () => {
+        setGpsStatus('GPS aproximado');
+      },
+      { enableHighAccuracy: true, maximumAge: 5000, timeout: 10000 }
+    );
+
+    return () => navigator.geolocation.clearWatch(watchId);
+  }, [unlocked]);
+
+  useEffect(() => {
+    if (!unlocked || !mapContainerRef.current) return;
+
+    if (!mapInstanceRef.current) {
+      mapInstanceRef.current = L.map(mapContainerRef.current, {
+        zoomControl: false,
+      }).setView(driverCoords, 13);
+
+      L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+        attribution: '&copy; OpenStreetMap',
+      }).addTo(mapInstanceRef.current);
+
+      markerRef.current = L.circleMarker(driverCoords, {
+        radius: 8,
+        fillColor: '#38bdf8',
+        color: '#ffffff',
+        weight: 2,
+        opacity: 1,
+        fillOpacity: 0.95,
+      }).addTo(mapInstanceRef.current);
+    } else {
+      mapInstanceRef.current.setView(driverCoords, mapInstanceRef.current.getZoom());
+      if (markerRef.current) {
+        markerRef.current.setLatLng(driverCoords);
+      }
+    }
+  }, [unlocked, driverCoords]);
+
+  const updateStatus = async (id, status) => {
+    const { error } = await supabase.from('rides').update({ status }).eq('id', id);
+    if (error) {
+      setDbError(error.message);
+    } else {
+      fetchRides();
+    }
   };
 
-  const deleteRide = async (id) => {
-    await supabase.from('rides').delete().eq('id', id);
-    fetchRides();
-  };
-
-  const getAmount = (r) =>
-    Number(r.price ?? r.fare ?? r.estimated_price ?? r.total_price ?? 0) || 0;
-
-  if (!authenticated) {
+  if (!unlocked) {
     return (
       <div className="min-h-screen bg-slate-950 flex items-center justify-center p-4">
         <form
-          onSubmit={handleLogin}
+          onSubmit={handleUnlock}
           className="w-full max-w-sm bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-2xl space-y-5"
         >
           <div className="flex items-center gap-3">
-            <div className="w-11 h-11 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-400 font-bold">
-              <ShieldCheck className="w-6 h-6" />
+            <div className="w-11 h-11 rounded-xl bg-sky-500/15 border border-sky-500/30 flex items-center justify-center text-sky-400">
+              <Lock className="w-5 h-5" />
             </div>
             <div>
-              <h1 className="text-lg font-bold tracking-wide text-white">TRANSY ADMIN</h1>
-              <p className="text-xs text-slate-400">Control operativo y métricas</p>
+              <h1 className="text-lg font-bold tracking-wide text-white">TRANSY DRIVER</h1>
+              <p className="text-xs text-slate-400">Acceso exclusivo de conductor</p>
             </div>
           </div>
 
           <div>
             <label className="block text-xs font-medium text-slate-400 mb-2">
-              PIN de Administrador
+              PIN de Conductor
             </label>
             <input
               type="password"
               value={pinInput}
               onChange={(e) => setPinInput(e.target.value)}
-              placeholder="Ingresa el PIN"
-              className="w-full bg-slate-950 border border-slate-800 focus:border-amber-500 rounded-xl px-4 py-3 text-white outline-none"
+              placeholder="Ingresa tu PIN"
+              className="w-full bg-slate-950 border border-slate-800 focus:border-sky-500 rounded-xl px-4 py-3 text-white outline-none"
             />
             {pinError && (
-              <p className="text-xs text-rose-400 mt-2">PIN incorrecto. Intenta nuevamente.</p>
+              <p className="text-xs text-rose-400 mt-2">PIN incorrecto.</p>
             )}
           </div>
 
           <button
             type="submit"
-            className="w-full bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold py-3 rounded-xl transition"
+            className="w-full bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold py-3 rounded-xl transition"
           >
-            Entrar al Panel
+            Iniciar Sesión
           </button>
         </form>
       </div>
     );
   }
 
-  const completedRides = rides.filter((r) => r.status === 'completed');
-  const activeRides = rides.filter((r) =>
-    ['pending', 'requested', 'accepted', 'in_progress', 'arrived', 'ongoing'].includes(r.status)
+  const completedCount = rides.filter((r) => r.status === 'completed').length;
+  const activeRide = rides.find((r) =>
+    ['accepted', 'arrived', 'in_progress'].includes(r.status)
   );
-  const totalRevenue = completedRides.reduce((sum, r) => sum + getAmount(r), 0);
-
-  const filteredRides = rides.filter((r) => {
-    if (filter === 'active') {
-      return ['pending', 'requested', 'accepted', 'in_progress', 'arrived', 'ongoing'].includes(r.status);
-    }
-    if (filter === 'completed') return r.status === 'completed';
-    if (filter === 'cancelled') return r.status === 'cancelled';
-    return true;
-  });
+  const availableRides = isOnline
+    ? rides.filter((r) => ['pending', 'requested'].includes(r.status))
+    : [];
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100">
-      <header className="border-b border-slate-800 bg-slate-900/80 backdrop-blur sticky top-0 z-10">
-        <div className="max-w-6xl mx-auto px-4 py-4 flex items-center justify-between">
+    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col">
+      <header className="border-b border-slate-800 bg-slate-900/90 backdrop-blur sticky top-0 z-20">
+        <div className="max-w-3xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-amber-500 text-slate-950 font-black flex items-center justify-center">
-              TA
+            <div className="w-10 h-10 rounded-xl bg-sky-500 text-slate-950 font-black flex items-center justify-center">
+              TD
             </div>
             <div>
-              <h1 className="font-bold text-white tracking-wide">TRANSY ADMIN</h1>
-              <p className="text-xs text-emerald-400">● Conectado a Transy-prod (rides)</p>
+              <h1 className="font-bold text-white text-sm tracking-wide">TRANSY DRIVER</h1>
+              <p className="text-xs text-sky-400">● {gpsStatus}</p>
             </div>
           </div>
 
@@ -173,153 +227,170 @@ export default function App() {
             <button
               onClick={fetchRides}
               className="p-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 transition"
-              title="Actualizar"
+              title="Actualizar viajes"
             >
               <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
             </button>
+
             <button
-              onClick={handleLogout}
-              className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-rose-950 text-slate-300 hover:text-rose-300 text-xs font-semibold flex items-center gap-1.5 transition"
+              onClick={toggleOnline}
+              className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition ${
+                isOnline
+                  ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                  : 'bg-slate-800 text-slate-400 border border-slate-700'
+              }`}
             >
-              <LogOut className="w-4 h-4" />
-              Salir
+              <Power className="w-3.5 h-3.5" />
+              {isOnline ? 'EN LÍNEA' : 'DESCONECTADO'}
             </button>
           </div>
         </div>
       </header>
 
-      <main className="max-w-6xl mx-auto px-4 py-6 space-y-6">
+      <main className="max-w-3xl w-full mx-auto px-4 py-4 space-y-4 flex-1">
         {dbError && (
-          <div className="bg-rose-950/50 border border-rose-500/40 text-rose-300 text-xs p-4 rounded-2xl">
-            Error de Supabase: {dbError}
+          <div className="bg-rose-950/60 border border-rose-500/40 text-rose-300 text-xs p-3.5 rounded-2xl flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <span>{dbError}</span>
           </div>
         )}
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5">
-            <div className="flex items-center justify-between text-slate-400 text-xs mb-2">
-              <span>INGRESOS COMPLETADOS</span>
-              <DollarSign className="w-4 h-4 text-emerald-400" />
-            </div>
-            <p className="text-2xl font-extrabold text-white">${totalRevenue.toFixed(2)}</p>
-          </div>
-
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5">
-            <div className="flex items-center justify-between text-slate-400 text-xs mb-2">
-              <span>VIAJES COMPLETADOS</span>
-              <Car className="w-4 h-4 text-sky-400" />
-            </div>
-            <p className="text-2xl font-extrabold text-white">{completedRides.length}</p>
-          </div>
-
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5">
-            <div className="flex items-center justify-between text-slate-400 text-xs mb-2">
-              <span>SOLICITUDES ACTIVAS</span>
-              <Clock className="w-4 h-4 text-amber-400" />
-            </div>
-            <p className="text-2xl font-extrabold text-white">{activeRides.length}</p>
-          </div>
+        <div className="rounded-2xl overflow-hidden border border-slate-800 h-52 relative bg-slate-900">
+          <div ref={mapContainerRef} className="w-full h-full" />
         </div>
 
-        <div className="flex flex-wrap gap-2">
-          {[
-            { id: 'all', label: `Todos (${rides.length})` },
-            { id: 'active', label: `Activos (${activeRides.length})` },
-            { id: 'completed', label: `Completados (${completedRides.length})` },
-            { id: 'cancelled', label: 'Cancelados' },
-          ].map((tab) => (
-            <button
-              key={tab.id}
-              onClick={() => setFilter(tab.id)}
-              className={`px-4 py-2 rounded-xl text-xs font-semibold transition ${
-                filter === tab.id
-                  ? 'bg-amber-500 text-slate-950'
-                  : 'bg-slate-900 text-slate-400 hover:text-white border border-slate-800'
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
+        <div className="flex items-center justify-between text-xs text-slate-400 px-1">
+          <span className="font-semibold text-slate-200 uppercase tracking-wider">
+            {activeRide
+              ? 'VIAJE EN CURSO'
+              : `SOLICITUDES DISPONIBLES (${availableRides.length})`}
+          </span>
+          <span>Completados: {completedCount}</span>
         </div>
 
-        <div className="space-y-3">
-          {filteredRides.length === 0 ? (
-            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-8 text-center text-slate-400 text-sm">
-              No hay viajes en esta categoría.
+        {activeRide ? (
+          <div className="bg-slate-900 border border-sky-500/40 rounded-2xl p-5 space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <span className="text-xs px-2.5 py-0.5 rounded-full bg-sky-500/15 text-sky-300 font-semibold uppercase">
+                  {activeRide.status}
+                </span>
+                <h2 className="text-lg font-bold text-white mt-2 flex items-center gap-2">
+                  <User className="w-4 h-4 text-sky-400" />
+                  {activeRide.passenger_name || activeRide.customer_name || 'Pasajero Transy'}
+                </h2>
+              </div>
+              <div className="text-right">
+                <p className="text-xl font-extrabold text-emerald-400">
+                  ${Number(activeRide.fare ?? activeRide.price ?? 0).toFixed(2)}
+                </p>
+                {activeRide.service_type && (
+                  <p className="text-xs text-slate-400">{activeRide.service_type}</p>
+                )}
+              </div>
             </div>
-          ) : (
-            filteredRides.map((ride) => {
-              const amount = getAmount(ride).toFixed(2);
-              return (
-                <div
-                  key={ride.id}
-                  className="bg-slate-900 border border-slate-800 rounded-2xl p-4 flex flex-col md:flex-row md:items-center justify-between gap-4"
+
+            <div className="space-y-2 text-xs text-slate-300 bg-slate-950/70 p-3.5 rounded-xl border border-slate-800/80">
+              <p className="flex items-center gap-2">
+                <MapPin className="w-4 h-4 text-emerald-400 shrink-0" />
+                <span>{activeRide.pickup_address || activeRide.origin || 'Origen'}</span>
+              </p>
+              <p className="flex items-center gap-2">
+                <Navigation className="w-4 h-4 text-rose-400 shrink-0" />
+                <span>{activeRide.dropoff_address || activeRide.destination || 'Destino'}</span>
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {activeRide.status === 'accepted' && (
+                <button
+                  onClick={() => updateStatus(activeRide.id, 'in_progress')}
+                  className="bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold py-3 rounded-xl flex items-center justify-center gap-2 transition"
                 >
-                  <div className="space-y-1.5">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-bold text-white">
-                        {ride.passenger_name || ride.customer_name || ride.rider_name || 'Pasajero Transy'}
-                      </span>
-                      <span className="text-xs px-2.5 py-0.5 rounded-full bg-slate-800 text-slate-300 uppercase">
-                        {ride.status || 'pending'}
-                      </span>
-                      {(ride.service_type || ride.tier || ride.vehicle_type) && (
-                        <span className="text-xs text-sky-400 font-semibold">
-                          {ride.service_type || ride.tier || ride.vehicle_type}
-                        </span>
-                      )}
-                    </div>
+                  <Play className="w-4 h-4" />
+                  Iniciar Viaje
+                </button>
+              )}
 
-                    <div className="text-xs text-slate-400 space-y-1">
-                      <p className="flex items-center gap-1.5">
-                        <MapPin className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                        <span>{ride.pickup_address || ride.origin || ride.pickup || 'Origen GPS'}</span>
-                      </p>
-                      <p className="flex items-center gap-1.5">
-                        <Navigation className="w-3.5 h-3.5 text-rose-400 shrink-0" />
-                        <span>{ride.dropoff_address || ride.destination || ride.dropoff || 'Destino'}</span>
-                      </p>
-                    </div>
-                  </div>
+              {activeRide.status === 'in_progress' && (
+                <button
+                  onClick={() => updateStatus(activeRide.id, 'completed')}
+                  className="bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold py-3 rounded-xl flex items-center justify-center gap-2 transition"
+                >
+                  <Flag className="w-4 h-4" />
+                  Completar Viaje
+                </button>
+              )}
 
-                  <div className="flex items-center justify-between md:justify-end gap-3 border-t md:border-t-0 border-slate-800 pt-3 md:pt-0">
-                    <span className="text-lg font-extrabold text-emerald-400 mr-2">
-                      ${amount}
+              <button
+                onClick={() => updateStatus(activeRide.id, 'cancelled')}
+                className="bg-slate-800 hover:bg-rose-950 text-slate-300 hover:text-rose-300 font-semibold py-3 rounded-xl flex items-center justify-center gap-2 transition"
+              >
+                <XCircle className="w-4 h-4" />
+                Cancelar
+              </button>
+            </div>
+          </div>
+        ) : availableRides.length === 0 ? (
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-8 text-center space-y-2">
+            <Car className="w-7 h-7 text-slate-500 mx-auto" />
+            <p className="text-sm font-medium text-slate-300">
+              {isOnline
+                ? 'Esperando nuevas solicitudes de viaje...'
+                : 'Estás desconectado. Activa EN LÍNEA para recibir viajes.'}
+            </p>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {availableRides.map((ride) => (
+              <div
+                key={ride.id}
+                className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3.5"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <span className="text-xs font-bold text-sky-400 uppercase">
+                      {ride.service_type || 'TRANSY'}
                     </span>
-
-                    {ride.status !== 'completed' && (
-                      <button
-                        onClick={() => updateRideStatus(ride.id, 'completed')}
-                        className="p-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-400 transition"
-                        title="Marcar completado"
-                      >
-                        <CheckCircle2 className="w-4 h-4" />
-                      </button>
+                    <h3 className="text-base font-bold text-white">
+                      {ride.passenger_name || ride.customer_name || 'Pasajero Transy'}
+                    </h3>
+                  </div>
+                  <div className="text-right">
+                    <p className="text-lg font-extrabold text-emerald-400">
+                      ${Number(ride.fare ?? ride.price ?? 0).toFixed(2)}
+                    </p>
+                    {(ride.distance_text || ride.duration_text) && (
+                      <p className="text-xs text-slate-400 flex items-center justify-end gap-1">
+                        <Clock className="w-3 h-3" />
+                        {[ride.distance_text, ride.duration_text].filter(Boolean).join(' · ')}
+                      </p>
                     )}
-
-                    {ride.status !== 'cancelled' && (
-                      <button
-                        onClick={() => updateRideStatus(ride.id, 'cancelled')}
-                        className="p-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-400 transition"
-                        title="Cancelar viaje"
-                      >
-                        <XCircle className="w-4 h-4" />
-                      </button>
-                    )}
-
-                    <button
-                      onClick={() => deleteRide(ride.id)}
-                      className="p-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-400 transition"
-                      title="Eliminar registro"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
                   </div>
                 </div>
-              );
-            })
-          )}
-        </div>
+
+                <div className="space-y-1.5 text-xs text-slate-300">
+                  <p className="flex items-center gap-2">
+                    <MapPin className="w-4 h-4 text-emerald-400 shrink-0" />
+                    <span>{ride.pickup_address || ride.origin || 'Origen'}</span>
+                  </p>
+                  <p className="flex items-center gap-2">
+                    <Navigation className="w-4 h-4 text-rose-400 shrink-0" />
+                    <span>{ride.dropoff_address || ride.destination || 'Destino'}</span>
+                  </p>
+                </div>
+
+                <button
+                  onClick={() => updateStatus(ride.id, 'accepted')}
+                  className="w-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold py-3 rounded-xl flex items-center justify-center gap-2 transition"
+                >
+                  <CheckCircle2 className="w-4 h-4" />
+                  Aceptar Viaje
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
       </main>
     </div>
   );
