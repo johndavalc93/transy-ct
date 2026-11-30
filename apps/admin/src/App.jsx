@@ -27,8 +27,9 @@ export default function App() {
   const [pinInput, setPinInput] = useState('');
   const [pinError, setPinError] = useState(false);
 
-  const [trips, setTrips] = useState([]);
+  const [rides, setRides] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [dbError, setDbError] = useState(null);
   const [filter, setFilter] = useState('all');
 
   const handleLogin = (e) => {
@@ -48,29 +49,32 @@ export default function App() {
     setPinInput('');
   };
 
-  const fetchTrips = async () => {
+  const fetchRides = async () => {
     setLoading(true);
     const { data, error } = await supabase
-      .from('trips')
+      .from('rides')
       .select('*')
       .order('created_at', { ascending: false });
 
-    if (!error && data) {
-      setTrips(data);
+    if (error) {
+      setDbError(error.message);
+    } else {
+      setDbError(null);
+      setRides(data || []);
     }
     setLoading(false);
   };
 
   useEffect(() => {
     if (!authenticated) return;
-    fetchTrips();
+    fetchRides();
 
     const channel = supabase
-      .channel('admin-trips-realtime')
+      .channel('rides-realtime-admin')
       .on(
         'postgres_changes',
-        { event: '*', schema: 'public', table: 'trips' },
-        () => fetchTrips()
+        { event: '*', schema: 'public', table: 'rides' },
+        () => fetchRides()
       )
       .subscribe();
 
@@ -79,15 +83,18 @@ export default function App() {
     };
   }, [authenticated]);
 
-  const updateTripStatus = async (id, status) => {
-    await supabase.from('trips').update({ status }).eq('id', id);
-    fetchTrips();
+  const updateRideStatus = async (id, status) => {
+    await supabase.from('rides').update({ status }).eq('id', id);
+    fetchRides();
   };
 
-  const deleteTrip = async (id) => {
-    await supabase.from('trips').delete().eq('id', id);
-    fetchTrips();
+  const deleteRide = async (id) => {
+    await supabase.from('rides').delete().eq('id', id);
+    fetchRides();
   };
+
+  const getAmount = (r) =>
+    Number(r.price ?? r.fare ?? r.estimated_price ?? r.total_price ?? 0) || 0;
 
   if (!authenticated) {
     return (
@@ -133,21 +140,18 @@ export default function App() {
     );
   }
 
-  const completedTrips = trips.filter((t) => t.status === 'completed');
-  const activeTrips = trips.filter((t) =>
-    ['pending', 'accepted', 'in_progress', 'arrived'].includes(t.status)
+  const completedRides = rides.filter((r) => r.status === 'completed');
+  const activeRides = rides.filter((r) =>
+    ['pending', 'requested', 'accepted', 'in_progress', 'arrived', 'ongoing'].includes(r.status)
   );
-  const totalRevenue = completedTrips.reduce(
-    (sum, t) => sum + (Number(t.price || t.fare || 0) || 0),
-    0
-  );
+  const totalRevenue = completedRides.reduce((sum, r) => sum + getAmount(r), 0);
 
-  const filteredTrips = trips.filter((t) => {
+  const filteredRides = rides.filter((r) => {
     if (filter === 'active') {
-      return ['pending', 'accepted', 'in_progress', 'arrived'].includes(t.status);
+      return ['pending', 'requested', 'accepted', 'in_progress', 'arrived', 'ongoing'].includes(r.status);
     }
-    if (filter === 'completed') return t.status === 'completed';
-    if (filter === 'cancelled') return t.status === 'cancelled';
+    if (filter === 'completed') return r.status === 'completed';
+    if (filter === 'cancelled') return r.status === 'cancelled';
     return true;
   });
 
@@ -161,13 +165,13 @@ export default function App() {
             </div>
             <div>
               <h1 className="font-bold text-white tracking-wide">TRANSY ADMIN</h1>
-              <p className="text-xs text-emerald-400">● Conectado a Transy-prod</p>
+              <p className="text-xs text-emerald-400">● Conectado a Transy-prod (rides)</p>
             </div>
           </div>
 
           <div className="flex items-center gap-2">
             <button
-              onClick={fetchTrips}
+              onClick={fetchRides}
               className="p-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 transition"
               title="Actualizar"
             >
@@ -185,6 +189,12 @@ export default function App() {
       </header>
 
       <main className="max-w-6xl mx-auto px-4 py-6 space-y-6">
+        {dbError && (
+          <div className="bg-rose-950/50 border border-rose-500/40 text-rose-300 text-xs p-4 rounded-2xl">
+            Error de Supabase: {dbError}
+          </div>
+        )}
+
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5">
             <div className="flex items-center justify-between text-slate-400 text-xs mb-2">
@@ -199,7 +209,7 @@ export default function App() {
               <span>VIAJES COMPLETADOS</span>
               <Car className="w-4 h-4 text-sky-400" />
             </div>
-            <p className="text-2xl font-extrabold text-white">{completedTrips.length}</p>
+            <p className="text-2xl font-extrabold text-white">{completedRides.length}</p>
           </div>
 
           <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5">
@@ -207,15 +217,15 @@ export default function App() {
               <span>SOLICITUDES ACTIVAS</span>
               <Clock className="w-4 h-4 text-amber-400" />
             </div>
-            <p className="text-2xl font-extrabold text-white">{activeTrips.length}</p>
+            <p className="text-2xl font-extrabold text-white">{activeRides.length}</p>
           </div>
         </div>
 
         <div className="flex flex-wrap gap-2">
           {[
-            { id: 'all', label: `Todos (${trips.length})` },
-            { id: 'active', label: `Activos (${activeTrips.length})` },
-            { id: 'completed', label: `Completados (${completedTrips.length})` },
+            { id: 'all', label: `Todos (${rides.length})` },
+            { id: 'active', label: `Activos (${activeRides.length})` },
+            { id: 'completed', label: `Completados (${completedRides.length})` },
             { id: 'cancelled', label: 'Cancelados' },
           ].map((tab) => (
             <button
@@ -233,29 +243,29 @@ export default function App() {
         </div>
 
         <div className="space-y-3">
-          {filteredTrips.length === 0 ? (
+          {filteredRides.length === 0 ? (
             <div className="bg-slate-900 border border-slate-800 rounded-2xl p-8 text-center text-slate-400 text-sm">
               No hay viajes en esta categoría.
             </div>
           ) : (
-            filteredTrips.map((trip) => {
-              const amount = Number(trip.price || trip.fare || 0).toFixed(2);
+            filteredRides.map((ride) => {
+              const amount = getAmount(ride).toFixed(2);
               return (
                 <div
-                  key={trip.id}
+                  key={ride.id}
                   className="bg-slate-900 border border-slate-800 rounded-2xl p-4 flex flex-col md:flex-row md:items-center justify-between gap-4"
                 >
                   <div className="space-y-1.5">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="font-bold text-white">
-                        {trip.passenger_name || 'Pasajero Transy'}
+                        {ride.passenger_name || ride.customer_name || ride.rider_name || 'Pasajero Transy'}
                       </span>
                       <span className="text-xs px-2.5 py-0.5 rounded-full bg-slate-800 text-slate-300 uppercase">
-                        {trip.status || 'pending'}
+                        {ride.status || 'pending'}
                       </span>
-                      {trip.service_type && (
+                      {(ride.service_type || ride.tier || ride.vehicle_type) && (
                         <span className="text-xs text-sky-400 font-semibold">
-                          {trip.service_type}
+                          {ride.service_type || ride.tier || ride.vehicle_type}
                         </span>
                       )}
                     </div>
@@ -263,11 +273,11 @@ export default function App() {
                     <div className="text-xs text-slate-400 space-y-1">
                       <p className="flex items-center gap-1.5">
                         <MapPin className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                        <span>{trip.pickup_address || 'Origen GPS'}</span>
+                        <span>{ride.pickup_address || ride.origin || ride.pickup || 'Origen GPS'}</span>
                       </p>
                       <p className="flex items-center gap-1.5">
                         <Navigation className="w-3.5 h-3.5 text-rose-400 shrink-0" />
-                        <span>{trip.dropoff_address || 'Destino'}</span>
+                        <span>{ride.dropoff_address || ride.destination || ride.dropoff || 'Destino'}</span>
                       </p>
                     </div>
                   </div>
@@ -277,9 +287,9 @@ export default function App() {
                       ${amount}
                     </span>
 
-                    {trip.status !== 'completed' && (
+                    {ride.status !== 'completed' && (
                       <button
-                        onClick={() => updateTripStatus(trip.id, 'completed')}
+                        onClick={() => updateRideStatus(ride.id, 'completed')}
                         className="p-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-400 transition"
                         title="Marcar completado"
                       >
@@ -287,9 +297,9 @@ export default function App() {
                       </button>
                     )}
 
-                    {trip.status !== 'cancelled' && (
+                    {ride.status !== 'cancelled' && (
                       <button
-                        onClick={() => updateTripStatus(trip.id, 'cancelled')}
+                        onClick={() => updateRideStatus(ride.id, 'cancelled')}
                         className="p-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-400 transition"
                         title="Cancelar viaje"
                       >
@@ -298,7 +308,7 @@ export default function App() {
                     )}
 
                     <button
-                      onClick={() => deleteTrip(trip.id)}
+                      onClick={() => deleteRide(ride.id)}
                       className="p-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-400 transition"
                       title="Eliminar registro"
                     >
