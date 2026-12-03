@@ -449,7 +449,7 @@ export default function App() {
   useEffect(() => {
     if (!session?.user || !mapContainerRef.current) return;
 
-   if (!mapInstanceRef.current) {
+    if (!mapInstanceRef.current) {
       mapInstanceRef.current = L.map(mapContainerRef.current, {
         zoomControl: false,
       }).setView(driverCoords, 14);
@@ -475,10 +475,6 @@ export default function App() {
     } else if (driverMarkerRef.current) {
       driverMarkerRef.current.setLatLng(driverCoords);
     }
-      routeLayerRef.current = L.layerGroup().addTo(mapInstanceRef.current);
-    } else if (driverMarkerRef.current) {
-      driverMarkerRef.current.setLatLng(driverCoords);
-    }
   }, [session?.user, driverCoords]);
 
   useEffect(() => {
@@ -498,7 +494,7 @@ export default function App() {
     routeLayerRef.current.clearLayers();
 
     if (!pCoords && !dCoords) {
-      mapInstanceRef.current.setView(driverCoords, 13);
+      mapInstanceRef.current.setView(driverCoords, 14);
       return;
     }
 
@@ -525,7 +521,7 @@ export default function App() {
               ([lng, lat]) => [lat, lng]
             );
             const roadPolyline = L.polyline(roadLatLngs, {
-              color: '#10b981',
+              color: '#38bdf8',
               weight: 4,
             }).addTo(routeLayerRef.current);
 
@@ -537,7 +533,7 @@ export default function App() {
         } catch {}
 
         const fallbackLine = L.polyline([pCoords, dCoords], {
-          color: '#10b981',
+          color: '#38bdf8',
           weight: 4,
         }).addTo(routeLayerRef.current);
         mapInstanceRef.current.fitBounds(fallbackLine.getBounds(), {
@@ -545,7 +541,7 @@ export default function App() {
         });
       } else {
         const single = pCoords || dCoords;
-        mapInstanceRef.current.setView(single, 13);
+        mapInstanceRef.current.setView(single, 14);
       }
     };
 
@@ -973,7 +969,7 @@ export default function App() {
           </div>
         )}
 
-        <div className="rounded-2xl overflow-hidden border border-slate-800 h-56 relative bg-slate-900">
+        <div className="rounded-2xl overflow-hidden border border-slate-800 h-56 relative bg-slate-950">
           <div ref={mapContainerRef} className="w-full h-full" />
         </div>
 
