@@ -454,10 +454,10 @@ export default function App() {
         zoomControl: false,
       }).setView(driverCoords, 14);
 
-      L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_nolabels/{z}/{x}/{y}{r}.png', {
-        attribution: '&copy; OpenStreetMap &copy; CARTO',
-        subdomains: 'abcd',
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        attribution: '&copy; OpenStreetMap contributors',
         maxZoom: 19,
+        className: 'transy-stealth-map',
       }).addTo(mapInstanceRef.current);
 
       const pulseIcon = L.divIcon({
