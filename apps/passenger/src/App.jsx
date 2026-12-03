@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
   MapPin, Navigation, Car, AlertCircle,
-  Compass, MessageCircle, MessageSquare, User, X, Move, Calendar, Clock, Check, Download, Share
+  Compass, MessageCircle, MessageSquare, User, X, Move, Calendar, Clock, Check, Download, Share, CreditCard, Banknote
 } from 'lucide-react';
 import { supabase } from './supabaseClient';
 import L from 'leaflet';
@@ -50,6 +50,15 @@ const TRANSLATIONS = {
     dropoffLabel: 'Destino',
     dropoffPlaceholder: 'Escribe dirección exacta o aeropuerto...',
     searchingAddr: 'Buscando sugerencias...',
+    paymentMethodLabel: 'Método de pago',
+    payOnlineOption: 'Tarjeta / Apple Pay',
+    payDriverOption: 'Efectivo / Zelle al abordar',
+    payAndConfirmBtn: 'Pagar y Confirmar',
+    redirectingPayment: 'Abriendo pago seguro...',
+    verifyingPayment: 'Confirmando tu pago...',
+    paymentCancelledNotice: 'El pago fue cancelado. Puedes intentarlo de nuevo o elegir pagar al conductor.',
+    paidOnlineBadge: 'PAGADO ONLINE',
+    payOnPickupBadge: 'PAGO AL ABORDAR',
     requesting: 'Solicitando...',
     confirmBtn: 'Confirmar',
     defaultPassenger: 'Pasajero Transy',
@@ -109,6 +118,15 @@ const TRANSLATIONS = {
     dropoffLabel: 'Destination',
     dropoffPlaceholder: 'Type exact address or airport...',
     searchingAddr: 'Searching suggestions...',
+    paymentMethodLabel: 'Payment method',
+    payOnlineOption: 'Card / Apple Pay',
+    payDriverOption: 'Cash / Zelle at pickup',
+    payAndConfirmBtn: 'Pay & Confirm',
+    redirectingPayment: 'Opening secure checkout...',
+    verifyingPayment: 'Confirming your payment...',
+    paymentCancelledNotice: 'Payment was cancelled. You can try again or choose to pay the driver at pickup.',
+    paidOnlineBadge: 'PAID ONLINE',
+    payOnPickupBadge: 'PAY AT PICKUP',
     requesting: 'Requesting...',
     confirmBtn: 'Confirm',
     defaultPassenger: 'Transy Passenger',
@@ -216,7 +234,10 @@ export default function App() {
   const [rides, setRides] = useState([]);
   const [currentRideId, setCurrentRideId] = useState(() => localStorage.getItem('transy_active_ride') || null);
   const [dbError, setDbError] = useState(null);
+  const [paymentNotice, setPaymentNotice] = useState(null);
+  const [verifyingPayment, setVerifyingPayment] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [paymentMode, setPaymentMode] = useState('online'); // 'online' | 'cash'
 
   const [isScheduled, setIsScheduled] = useState(false);
   const [scheduledDate, setScheduledDate] = useState(() => {
@@ -253,6 +274,7 @@ export default function App() {
   const mapInstance = useRef(null);
   const layerGroup = useRef(null);
   const pinAdjustModeRef = useRef(false);
+  const processedSessionRef = useRef(false);
 
   const trackedRide = rides.find((r) => r.id === currentRideId);
 
@@ -292,6 +314,97 @@ export default function App() {
     return () => {
       supabase.removeChannel(channel);
     };
+  }, []);
+
+  // Verificar retorno desde Stripe Checkout (Tarjeta / Apple Pay)
+  useEffect(() => {
+    if (processedSessionRef.current) return;
+    const params = new URLSearchParams(window.location.search);
+    const paymentState = params.get('payment');
+    const sessionId = params.get('session_id');
+
+    if (paymentState === 'cancelled') {
+      processedSessionRef.current = true;
+      setPaymentNotice(t.paymentCancelledNotice);
+      window.history.replaceState({}, '', window.location.pathname);
+      return;
+    }
+
+    if (paymentState === 'success' && sessionId) {
+      processedSessionRef.current = true;
+      const finalizePaidRide = async () => {
+        setVerifyingPayment(true);
+        try {
+          // Evitar duplicar el viaje si el usuario recarga la página
+          const { data: existing } = await supabase
+            .from('rides')
+            .select('*')
+            .eq('stripe_session_id', sessionId)
+            .maybeSingle();
+
+          if (existing) {
+            setCurrentRideId(existing.id);
+            localStorage.setItem('transy_active_ride', existing.id);
+            window.history.replaceState({}, '', window.location.pathname);
+            setVerifyingPayment(false);
+            fetchRides();
+            return;
+          }
+
+          const res = await fetch(`/api/verify-session?session_id=${encodeURIComponent(sessionId)}`);
+          const verifyJson = await res.json();
+
+          if (!res.ok || !verifyJson.paid) {
+            throw new Error(verifyJson.error || 'No se pudo verificar el pago.');
+          }
+
+          const meta = verifyJson.metadata || {};
+          const { data, error } = await supabase
+            .from('rides')
+            .insert([
+              {
+                passenger_name: meta.passenger_name || t.defaultPassenger,
+                pickup: meta.pickup || 'Connecticut',
+                dropoff: meta.dropoff || 'New Haven, CT',
+                pickup_lat: meta.pickup_lat ? Number(meta.pickup_lat) : null,
+                pickup_lng: meta.pickup_lng ? Number(meta.pickup_lng) : null,
+                dropoff_lat: meta.dropoff_lat ? Number(meta.dropoff_lat) : null,
+                dropoff_lng: meta.dropoff_lng ? Number(meta.dropoff_lng) : null,
+                distance_miles: Number(meta.distance_miles || 0),
+                duration_min: Number(meta.duration_min || 0),
+                service_type: meta.service_type || 'TRANSY X',
+                fare: Number(meta.fare || 0),
+                status: 'pending',
+                payment_status: 'paid',
+                payment_method: 'stripe',
+                stripe_session_id: sessionId
+              }
+            ])
+            .select()
+            .single();
+
+          if (error) {
+            setDbError(error.message);
+          } else if (data) {
+            if (meta.when_label) {
+              const updatedMeta = { ...rideScheduleMeta, [data.id]: meta.when_label };
+              setRideScheduleMeta(updatedMeta);
+              localStorage.setItem('transy_ride_schedule', JSON.stringify(updatedMeta));
+            }
+            setCurrentRideId(data.id);
+            localStorage.setItem('transy_active_ride', data.id);
+            fetchRides();
+          }
+        } catch (err) {
+          setDbError(err.message);
+        } finally {
+          window.history.replaceState({}, '', window.location.pathname);
+          setVerifyingPayment(false);
+        }
+      };
+
+      finalizePaidRide();
+    }
   }, []);
 
   const applyPickupPinLocation = async (lat, lng, fillIfEmpty = false) => {
@@ -382,7 +495,7 @@ export default function App() {
             if (mapInstance.current && layerGroup.current) {
               layerGroup.current.clearLayers();
               const coords = route.geometry.coordinates.map(([lng, lat]) => [lat, lng]);
-              const polyline = L.polyline(coords, {
+              L.polyline(coords, {
                 color: trackedRide.status === 'accepted' ? '#10b981' : '#38bdf8',
                 weight: 5
               }).addTo(layerGroup.current);
@@ -694,32 +807,78 @@ export default function App() {
     const storedPickup = isScheduled ? `${basePickup} [${whenLabel}]` : basePickup;
 
     setLoading(true);
+    setDbError(null);
+    setPaymentNotice(null);
+
+    let resolvedPickup = pickupCoords;
+    let resolvedDropoff = dropoffCoords;
+
     if (pickupText.trim()) {
-      await geocodeExactText(basePickup, 'pickup');
+      const p = await geocodeExactText(basePickup, 'pickup');
+      if (p) resolvedPickup = p;
     }
     if (dropoffText.trim()) {
-      await geocodeExactText(finalDropoff, 'dropoff');
+      const d = await geocodeExactText(finalDropoff, 'dropoff');
+      if (d) resolvedDropoff = d;
     }
 
     const tierObj = t.tiers.find((item) => item.id === selectedTier) || t.tiers[0];
     const fare = parseFloat(calculatePrice(tierObj));
+    const finalName = passengerName.trim() || t.defaultPassenger;
+
+    if (paymentMode === 'online') {
+      try {
+        const res = await fetch('/api/create-checkout-session', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            passenger_name: finalName,
+            pickup: storedPickup,
+            dropoff: finalDropoff,
+            pickup_lat: resolvedPickup.lat,
+            pickup_lng: resolvedPickup.lng,
+            dropoff_lat: resolvedDropoff.lat,
+            dropoff_lng: resolvedDropoff.lng,
+            distance_miles: routeStats.miles,
+            duration_min: routeStats.minutes,
+            service_type: tierObj.name,
+            fare,
+            when_label: whenLabel
+          })
+        });
+
+        const sessionData = await res.json();
+        if (!res.ok || !sessionData.url) {
+          throw new Error(sessionData.error || 'No se pudo iniciar el pago con Stripe.');
+        }
+
+        window.location.href = sessionData.url;
+        return;
+      } catch (err) {
+        setLoading(false);
+        setDbError(err.message);
+        return;
+      }
+    }
 
     const { data, error } = await supabase
       .from('rides')
       .insert([
         {
-          passenger_name: passengerName.trim() || t.defaultPassenger,
+          passenger_name: finalName,
           pickup: storedPickup,
           dropoff: finalDropoff,
-          pickup_lat: pickupCoords.lat,
-          pickup_lng: pickupCoords.lng,
-          dropoff_lat: dropoffCoords.lat,
-          dropoff_lng: dropoffCoords.lng,
+          pickup_lat: resolvedPickup.lat,
+          pickup_lng: resolvedPickup.lng,
+          dropoff_lat: resolvedDropoff.lat,
+          dropoff_lng: resolvedDropoff.lng,
           distance_miles: routeStats.miles,
           duration_min: routeStats.minutes,
           service_type: tierObj.name,
           fare,
-          status: 'pending'
+          status: 'pending',
+          payment_status: 'unpaid',
+          payment_method: 'cash'
         }
       ])
       .select()
@@ -845,11 +1004,31 @@ export default function App() {
         </div>
       )}
 
+      {verifyingPayment && (
+        <div className="max-w-xl mx-auto mt-4 px-4">
+          <div className="bg-emerald-950/80 border border-emerald-500/50 text-emerald-200 p-3 rounded-xl text-sm flex items-center gap-2">
+            <CreditCard className="w-5 h-5 text-emerald-400 animate-pulse shrink-0" />
+            <span>{t.verifyingPayment}</span>
+          </div>
+        </div>
+      )}
+
+      {paymentNotice && (
+        <div className="max-w-xl mx-auto mt-4 px-4">
+          <div className="bg-amber-950/80 border border-amber-500/50 text-amber-200 p-3 rounded-xl text-xs flex items-center justify-between gap-2">
+            <span>{paymentNotice}</span>
+            <button onClick={() => setPaymentNotice(null)} className="text-amber-300 hover:text-white">
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
+
       {dbError && (
         <div className="max-w-xl mx-auto mt-4 px-4">
           <div className="bg-red-950/80 border border-red-500/50 text-red-200 p-3 rounded-xl text-sm flex items-center gap-2">
             <AlertCircle className="w-5 h-5 text-red-400 shrink-0" />
-            <span>Supabase Error: {dbError}</span>
+            <span>Error: {dbError}</span>
           </div>
         </div>
       )}
@@ -918,10 +1097,21 @@ export default function App() {
 
         {trackedRide ? (
           <div className="bg-slate-900 border border-emerald-500/50 rounded-2xl p-5 space-y-4 shadow-2xl">
-            <div className="flex items-center justify-between">
-              <span className={`text-xs font-bold px-3 py-1 rounded-full ${t.statuses[trackedRide.status]?.color || 'bg-slate-800 text-white'}`}>
-                {t.statuses[trackedRide.status]?.badge || trackedRide.status}
-              </span>
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className={`text-xs font-bold px-3 py-1 rounded-full ${t.statuses[trackedRide.status]?.color || 'bg-slate-800 text-white'}`}>
+                  {t.statuses[trackedRide.status]?.badge || trackedRide.status}
+                </span>
+                {trackedRide.payment_status === 'paid' ? (
+                  <span className="text-[10px] font-extrabold px-2.5 py-1 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
+                    {t.paidOnlineBadge}
+                  </span>
+                ) : (
+                  <span className="text-[10px] font-bold px-2.5 py-1 rounded-full bg-slate-800 text-slate-300">
+                    {t.payOnPickupBadge}
+                  </span>
+                )}
+              </div>
               <span className="text-lg font-black text-white">$ {Number(trackedRide.fare).toFixed(2)}</span>
             </div>
 
@@ -1233,12 +1423,48 @@ export default function App() {
               })}
             </div>
 
+            <div className="space-y-1.5 pt-1">
+              <label className="text-xs text-slate-400 block">{t.paymentMethodLabel}</label>
+              <div className="grid grid-cols-2 gap-2 bg-slate-950 p-1 rounded-xl border border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => setPaymentMode('online')}
+                  className={`py-2.5 px-2 rounded-lg text-xs font-semibold transition flex items-center justify-center gap-1.5 ${
+                    paymentMode === 'online'
+                      ? 'bg-emerald-500 text-slate-950 font-bold'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  <CreditCard className="w-3.5 h-3.5 shrink-0" />
+                  <span>{t.payOnlineOption}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPaymentMode('cash')}
+                  className={`py-2.5 px-2 rounded-lg text-xs font-semibold transition flex items-center justify-center gap-1.5 ${
+                    paymentMode === 'cash'
+                      ? 'bg-emerald-500 text-slate-950 font-bold'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  <Banknote className="w-3.5 h-3.5 shrink-0" />
+                  <span>{t.payDriverOption}</span>
+                </button>
+              </div>
+            </div>
+
             <button
               onClick={handleRequestRide}
-              disabled={loading}
+              disabled={loading || verifyingPayment}
               className="w-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold py-3.5 rounded-xl transition shadow-lg shadow-emerald-500/20 text-sm"
             >
-              {loading ? t.requesting : `${t.confirmBtn} ${selectedTier}`}
+              {loading
+                ? paymentMode === 'online'
+                  ? t.redirectingPayment
+                  : t.requesting
+                : paymentMode === 'online'
+                ? `${t.payAndConfirmBtn} ${selectedTier}`
+                : `${t.confirmBtn} ${selectedTier}`}
             </button>
           </div>
         )}
