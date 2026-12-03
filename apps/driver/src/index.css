@@ -1,9 +1,10 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+
+.transy-stealth-map {
+  filter: invert(100%) hue-rotate(180deg) brightness(0.68) contrast(1.22) saturate(0.45);
+}
 
 .transy-pulse-marker {
   position: relative;
