@@ -507,6 +507,14 @@ export default function App() {
     ? rides.filter((r) => ['pending', 'requested'].includes(r.status))
     : [];
 
+  const targetRide = activeRide || availableRides[0] || null;
+  const targetRideId = targetRide?.id || 'none';
+  const targetRideStatus = targetRide?.status || 'none';
+  const targetPickupCoords = getPickupCoords(targetRide);
+  const targetDropoffCoords = getDropoffCoords(targetRide);
+  const targetPickupLabel = getPickupText(targetRide);
+  const targetDropoffLabel = getDropoffText(targetRide);
+
   useEffect(() => {
     if (!session?.user || !activeRide?.id) return;
     const [lat, lng] = driverCoords || [];
@@ -558,20 +566,18 @@ export default function App() {
   useEffect(() => {
     if (!session?.user || !mapInstanceRef.current || !routeLayerRef.current) return;
 
-    const targetRide = activeRide || availableRides[0];
-    const pCoords = getPickupCoords(targetRide);
-    const dCoords = getDropoffCoords(targetRide);
-    const isTripStarted = targetRide?.status === 'in_progress';
+    const isTripStarted = targetRideStatus === 'in_progress';
     const driverBucket = `${driverCoords[0].toFixed(3)},${driverCoords[1].toFixed(3)}`;
 
-    const routeKey = targetRide
-      ? `${targetRide.id}-${targetRide.status}-${pCoords?.join(',')}-${dCoords?.join(',')}-${isTripStarted ? 'trip' : driverBucket}`
-      : 'none';
+    const routeKey =
+      targetRideId !== 'none'
+        ? `${targetRideId}-${targetRideStatus}-${targetPickupCoords?.join(',')}-${targetDropoffCoords?.join(',')}-${isTripStarted ? 'trip' : driverBucket}`
+        : 'none';
 
     if (lastRouteKeyRef.current === routeKey) return;
     lastRouteKeyRef.current = routeKey;
 
-    if (!targetRide || (!pCoords && !dCoords)) {
+    if (targetRideId === 'none' || (!targetPickupCoords && !targetDropoffCoords)) {
       routeLayerRef.current.clearLayers();
       setTripMetrics({ pickupLeg: null, tripLeg: null });
       mapInstanceRef.current.setView(driverCoords, 14);
@@ -582,8 +588,10 @@ export default function App() {
 
     const drawRoadRoute = async () => {
       const [pickupLegData, tripLegData] = await Promise.all([
-        pCoords ? fetchOsrmLeg(driverCoords, pCoords) : Promise.resolve(null),
-        pCoords && dCoords ? fetchOsrmLeg(pCoords, dCoords) : Promise.resolve(null),
+        targetPickupCoords ? fetchOsrmLeg(driverCoords, targetPickupCoords) : Promise.resolve(null),
+        targetPickupCoords && targetDropoffCoords
+          ? fetchOsrmLeg(targetPickupCoords, targetDropoffCoords)
+          : Promise.resolve(null),
       ]);
 
       if (cancelled) return;
@@ -608,7 +616,7 @@ export default function App() {
 
       const dropoffPinIcon = L.divIcon({
         className: '',
-        html: '<div className="transy-pin-dropoff"></div>',
+        html: '<div class="transy-pin-dropoff"></div>',
         iconSize: [16, 16],
         iconAnchor: [8, 8],
       });
@@ -616,11 +624,11 @@ export default function App() {
       const boundsPoints = [];
 
       if (!isTripStarted) {
-        if (pCoords) {
-          L.marker(pCoords, { icon: pickupPinIcon })
-            .bindPopup(`Recogida: ${getPickupText(targetRide)}`)
+        if (targetPickupCoords) {
+          L.marker(targetPickupCoords, { icon: pickupPinIcon })
+            .bindPopup(`Recogida: ${targetPickupLabel}`)
             .addTo(routeLayerRef.current);
-          boundsPoints.push(driverCoords, pCoords);
+          boundsPoints.push(driverCoords, targetPickupCoords);
         }
 
         if (pickupLegData?.latLngs?.length) {
@@ -640,17 +648,17 @@ export default function App() {
           boundsPoints.push(...pickupLegData.latLngs);
         }
       } else {
-        if (pCoords) {
-          L.marker(pCoords, { icon: pickupPinIcon })
-            .bindPopup(`Recogida: ${getPickupText(targetRide)}`)
+        if (targetPickupCoords) {
+          L.marker(targetPickupCoords, { icon: pickupPinIcon })
+            .bindPopup(`Recogida: ${targetPickupLabel}`)
             .addTo(routeLayerRef.current);
-          boundsPoints.push(pCoords);
+          boundsPoints.push(targetPickupCoords);
         }
-        if (dCoords) {
-          L.marker(dCoords, { icon: dropoffPinIcon })
-            .bindPopup(`Destino: ${getDropoffText(targetRide)}`)
+        if (targetDropoffCoords) {
+          L.marker(targetDropoffCoords, { icon: dropoffPinIcon })
+            .bindPopup(`Destino: ${targetDropoffLabel}`)
             .addTo(routeLayerRef.current);
-          boundsPoints.push(dCoords);
+          boundsPoints.push(targetDropoffCoords);
         }
 
         if (tripLegData?.latLngs?.length) {
@@ -682,9 +690,25 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [session?.user, activeRide, availableRides, driverCoords]);
+  }, [
+    session?.user,
+    targetRideId,
+    targetRideStatus,
+    targetPickupCoords?.[0],
+    targetPickupCoords?.[1],
+    targetDropoffCoords?.[0],
+    targetDropoffCoords?.[1],
+    targetPickupLabel,
+    targetDropoffLabel,
+    driverCoords[0],
+    driverCoords[1],
+  ]);
 
   const updateStatus = async (id, status) => {
+    if (status === 'in_progress') {
+      lastRouteKeyRef.current = '';
+    }
+
     const payload = { status };
     if (status === 'accepted' && session?.user) {
       payload.driver_id = session.user.id;
