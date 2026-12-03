@@ -11,7 +11,9 @@ import {
   RefreshCw,
   LogOut,
   MapPin,
-  Navigation
+  Navigation,
+  CreditCard,
+  Banknote
 } from 'lucide-react';
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
@@ -84,7 +86,14 @@ export default function App() {
   }, [authenticated]);
 
   const updateRideStatus = async (id, status) => {
-    await supabase.from('rides').update({ status }).eq('id', id);
+    const payload = status === 'completed' ? { status, payment_status: 'paid' } : { status };
+    await supabase.from('rides').update(payload).eq('id', id);
+    fetchRides();
+  };
+
+  const togglePaidStatus = async (ride) => {
+    const nextStatus = ride.payment_status === 'paid' ? 'unpaid' : 'paid';
+    await supabase.from('rides').update({ payment_status: nextStatus }).eq('id', ride.id);
     fetchRides();
   };
 
@@ -144,11 +153,18 @@ export default function App() {
   const activeRides = rides.filter((r) =>
     ['pending', 'requested', 'accepted', 'in_progress', 'arrived', 'ongoing'].includes(r.status)
   );
+  const stripePaidRides = rides.filter(
+    (r) => r.payment_method === 'stripe' && r.payment_status === 'paid' && r.status !== 'cancelled'
+  );
   const totalRevenue = completedRides.reduce((sum, r) => sum + getAmount(r), 0);
+  const stripeRevenue = stripePaidRides.reduce((sum, r) => sum + getAmount(r), 0);
 
   const filteredRides = rides.filter((r) => {
     if (filter === 'active') {
       return ['pending', 'requested', 'accepted', 'in_progress', 'arrived', 'ongoing'].includes(r.status);
+    }
+    if (filter === 'stripe') {
+      return r.payment_method === 'stripe' && r.payment_status === 'paid';
     }
     if (filter === 'completed') return r.status === 'completed';
     if (filter === 'cancelled') return r.status === 'cancelled';
@@ -195,13 +211,21 @@ export default function App() {
           </div>
         )}
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5">
             <div className="flex items-center justify-between text-slate-400 text-xs mb-2">
               <span>INGRESOS COMPLETADOS</span>
               <DollarSign className="w-4 h-4 text-emerald-400" />
             </div>
             <p className="text-2xl font-extrabold text-white">${totalRevenue.toFixed(2)}</p>
+          </div>
+
+          <div className="bg-slate-900 border border-emerald-500/30 rounded-2xl p-5">
+            <div className="flex items-center justify-between text-emerald-300 text-xs mb-2">
+              <span>COBRADO CON STRIPE</span>
+              <CreditCard className="w-4 h-4 text-emerald-400" />
+            </div>
+            <p className="text-2xl font-extrabold text-emerald-400">${stripeRevenue.toFixed(2)}</p>
           </div>
 
           <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5">
@@ -225,6 +249,7 @@ export default function App() {
           {[
             { id: 'all', label: `Todos (${rides.length})` },
             { id: 'active', label: `Activos (${activeRides.length})` },
+            { id: 'stripe', label: `Pagados Stripe (${stripePaidRides.length})` },
             { id: 'completed', label: `Completados (${completedRides.length})` },
             { id: 'cancelled', label: 'Cancelados' },
           ].map((tab) => (
@@ -250,6 +275,9 @@ export default function App() {
           ) : (
             filteredRides.map((ride) => {
               const amount = getAmount(ride).toFixed(2);
+              const isStripePaid = ride.payment_method === 'stripe' && ride.payment_status === 'paid';
+              const isPaid = ride.payment_status === 'paid';
+
               return (
                 <div
                   key={ride.id}
@@ -263,6 +291,24 @@ export default function App() {
                       <span className="text-xs px-2.5 py-0.5 rounded-full bg-slate-800 text-slate-300 uppercase">
                         {ride.status || 'pending'}
                       </span>
+
+                      {isStripePaid ? (
+                        <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
+                          <CreditCard className="w-3 h-3" />
+                          Pagado con Stripe
+                        </span>
+                      ) : isPaid ? (
+                        <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-sky-500/20 text-sky-300 border border-sky-500/40">
+                          <Banknote className="w-3 h-3" />
+                          Cobrado en efectivo / Zelle
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                          <Banknote className="w-3 h-3" />
+                          Cobrar en efectivo / Zelle
+                        </span>
+                      )}
+
                       {(ride.service_type || ride.tier || ride.vehicle_type) && (
                         <span className="text-xs text-sky-400 font-semibold">
                           {ride.service_type || ride.tier || ride.vehicle_type}
@@ -279,13 +325,33 @@ export default function App() {
                         <Navigation className="w-3.5 h-3.5 text-rose-400 shrink-0" />
                         <span>{ride.dropoff_address || ride.destination || ride.dropoff || 'Destino'}</span>
                       </p>
+                      {ride.stripe_session_id && (
+                        <p className="text-[11px] text-slate-500 font-mono truncate max-w-md">
+                          Stripe ID: {ride.stripe_session_id}
+                        </p>
+                      )}
                     </div>
                   </div>
 
-                  <div className="flex items-center justify-between md:justify-end gap-3 border-t md:border-t-0 border-slate-800 pt-3 md:pt-0">
+                  <div className="flex items-center justify-between md:justify-end gap-2.5 border-t md:border-t-0 border-slate-800 pt-3 md:pt-0">
                     <span className="text-lg font-extrabold text-emerald-400 mr-2">
                       ${amount}
                     </span>
+
+                    {!isStripePaid && (
+                      <button
+                        onClick={() => togglePaidStatus(ride)}
+                        className={`px-2.5 py-2 rounded-xl text-xs font-semibold transition flex items-center gap-1 ${
+                          isPaid
+                            ? 'bg-slate-800 hover:bg-slate-700 text-slate-300'
+                            : 'bg-sky-500/15 hover:bg-sky-500/25 text-sky-300'
+                        }`}
+                        title={isPaid ? 'Marcar como pendiente de cobro' : 'Marcar efectivo/Zelle cobrado'}
+                      >
+                        <Banknote className="w-3.5 h-3.5" />
+                        <span>{isPaid ? 'Cobrado' : 'Marcar cobrado'}</span>
+                      </button>
+                    )}
 
                     {ride.status !== 'completed' && (
                       <button
