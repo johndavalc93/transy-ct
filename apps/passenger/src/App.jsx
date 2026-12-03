@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
   MapPin, Navigation, Car, AlertCircle,
-  Compass, MessageCircle, MessageSquare, User, X, Move, Calendar, Clock, Check, Download, Share, CreditCard, Banknote
+  Compass, MessageCircle, MessageSquare, User, X, Move, Calendar, Clock, Check, Download, Share, CreditCard, Banknote, LocateFixed
 } from 'lucide-react';
 import { supabase } from './supabaseClient';
 import L from 'leaflet';
@@ -32,6 +32,7 @@ const TRANSLATIONS = {
     understood: 'Entendido',
     useGps: 'Usar mi GPS',
     locating: 'Ubicando...',
+    recenterTitle: 'Centrar mapa',
     pinModeBtn: 'Mover pin en mapa',
     pinModeActive: 'Listo (ubicar pin)',
     pinHint: 'Toca "Mover pin en mapa" para ampliar, ajusta el pin verde y toca "Listo" para volver.',
@@ -100,6 +101,7 @@ const TRANSLATIONS = {
     understood: 'Got it',
     useGps: 'Use my GPS',
     locating: 'Locating...',
+    recenterTitle: 'Center map',
     pinModeBtn: 'Move pin on map',
     pinModeActive: 'Done (pin mode)',
     pinHint: 'Tap "Move pin on map" to expand, adjust the green pin, and tap "Done" to return.',
@@ -275,6 +277,7 @@ export default function App() {
   const mapRef = useRef(null);
   const mapInstance = useRef(null);
   const layerGroup = useRef(null);
+  const lastBoundsRef = useRef(null);
   const pinAdjustModeRef = useRef(false);
   const processedSessionRef = useRef(false);
 
@@ -428,6 +431,18 @@ export default function App() {
     }
   };
 
+  const handleRecenterMap = () => {
+    if (!mapInstance.current) return;
+    if (lastBoundsRef.current) {
+      mapInstance.current.fitBounds(lastBoundsRef.current, { padding: [38, 38], animate: true });
+    } else {
+      mapInstance.current.flyTo([pickupCoords.lat, pickupCoords.lng], 14, {
+        animate: true,
+        duration: 0.75
+      });
+    }
+  };
+
   useEffect(() => {
     if (!mapRef.current || mapInstance.current) return;
 
@@ -552,6 +567,7 @@ export default function App() {
                 [pLat, pLng],
                 [dLat, dLng]
               ]);
+              lastBoundsRef.current = bounds;
               mapInstance.current.fitBounds(bounds, { padding: [38, 38] });
             }
             return;
@@ -568,6 +584,7 @@ export default function App() {
         (hasDropoffSelected || Boolean(dropoffText.trim()));
 
       if (!hasBothEndpoints) {
+        lastBoundsRef.current = null;
         if (mapInstance.current && layerGroup.current) {
           layerGroup.current.clearLayers();
           const currentMarker = L.marker([pickupCoords.lat, pickupCoords.lng], {
@@ -628,7 +645,9 @@ export default function App() {
               icon: dropoffPinIcon
             }).addTo(layerGroup.current);
 
-            mapInstance.current.fitBounds(polyline.getBounds(), { padding: [38, 38] });
+            const bounds = polyline.getBounds();
+            lastBoundsRef.current = bounds;
+            mapInstance.current.fitBounds(bounds, { padding: [38, 38] });
           }
         }
       } catch (err) {
@@ -1153,6 +1172,17 @@ export default function App() {
                 </div>
               </div>
             )}
+
+            <button
+              type="button"
+              onClick={handleRecenterMap}
+              title={t.recenterTitle}
+              className={`absolute right-3 z-20 w-9 h-9 rounded-full bg-slate-900/90 hover:bg-slate-800 active:scale-95 text-emerald-400 border border-slate-700/80 shadow-lg backdrop-blur flex items-center justify-center transition ${
+                hasAssignedDriver && liveLegStats ? 'top-16' : 'top-3'
+              }`}
+            >
+              <LocateFixed className="w-4 h-4" />
+            </button>
 
             {!hasAssignedDriver && (
               <div className="absolute bottom-3 right-3 z-20 flex items-center gap-2">
