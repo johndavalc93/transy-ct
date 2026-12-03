@@ -1163,7 +1163,8 @@ export default function App() {
       <main className="max-w-xl w-full mx-auto px-4 pt-4 space-y-4">
         <div className="space-y-1.5">
           <div
-            className={`relative rounded-2xl overflow-hidden border shadow-xl bg-slate-950 h-56 transition-colors duration-200 ${
+            style={{ height: '224px' }}
+            className={`relative rounded-2xl overflow-hidden border shadow-xl bg-slate-950 transition-colors duration-200 ${
               pinAdjustMode || hasAssignedDriver
                 ? 'border-emerald-500/70'
                 : 'border-slate-800'
