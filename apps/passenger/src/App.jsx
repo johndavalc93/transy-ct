@@ -1173,27 +1173,64 @@ export default function App() {
               </div>
             </div>
 
-            {hasAssignedDriver && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                <a
-                  href={`sms:+${DRIVER_PHONE}?&body=${encodeURIComponent(outboundMessage)}`}
-                  className="bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold py-3 rounded-xl text-xs flex items-center justify-center gap-2"
-                >
-                  <MessageSquare className="w-4 h-4" />
-                  {t.smsBtn}
-                </a>
+            {hasAssignedDriver && (() => {
+  const assignedPhoto = trackedRide?.driver_photo || DRIVER_PROFILE?.photoUrl || '';
+  const assignedName = trackedRide?.driver_name || DRIVER_PROFILE?.name || 'Conductor Transy';
+  const assignedVehicle = trackedRide?.driver_vehicle || DRIVER_PROFILE?.vehicle || 'Vehículo Transy';
+  const assignedPlate = trackedRide?.driver_plate || 'CT';
+  const rawPhone = String(trackedRide?.driver_phone || DRIVER_PHONE || '').replace(/\D/g, '');
+  const assignedPhone = rawPhone.length === 10 ? `1${rawPhone}` : rawPhone;
 
-                <a
-                  href={`https://wa.me/${DRIVER_PHONE}?text=${encodeURIComponent(outboundMessage)}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="bg-slate-800 hover:bg-slate-700 text-emerald-400 border border-emerald-500/30 font-bold py-3 rounded-xl text-xs flex items-center justify-center gap-2"
-                >
-                  <MessageCircle className="w-4 h-4" />
-                  {t.whatsappBtn}
-                </a>
-              </div>
-            )}
+  return (
+    <div className="space-y-3 mt-3">
+      <div className="flex items-center gap-3 bg-slate-900/95 border border-emerald-500/35 rounded-2xl p-3.5 shadow-lg">
+        {assignedPhoto ? (
+          <img
+            src={assignedPhoto}
+            alt={assignedName}
+            className="w-12 h-12 rounded-full object-cover border-2 border-emerald-400 shrink-0"
+          />
+        ) : (
+          <div className="w-12 h-12 rounded-full bg-emerald-500/20 border border-emerald-400/40 flex items-center justify-center text-emerald-300 font-bold text-sm shrink-0">
+            {driverInitials || assignedName.slice(0, 2).toUpperCase()}
+          </div>
+        )}
+
+        <div className="min-w-0 flex-1">
+          <p className="text-[10px] uppercase tracking-wider text-emerald-400 font-bold">
+            Conductor asignado
+          </p>
+          <p className="text-sm font-bold text-white truncate">{assignedName}</p>
+          <p className="text-xs text-slate-300 truncate">
+            {assignedVehicle} •{' '}
+            <span className="font-bold text-amber-300 tracking-wide">{assignedPlate}</span>
+          </p>
+        </div>
+      </div>
+
+      {assignedPhone && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <a
+            href={`sms:${assignedPhone}&body=${encodeURIComponent(outboundMessage)}`}
+            className="bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold py-3 rounded-xl text-xs flex items-center justify-center gap-2 transition"
+          >
+            <MessageSquare className="w-4 h-4" />
+            {t?.smsBtn || 'SMS'}
+          </a>
+          <a
+            href={`https://wa.me/${assignedPhone}?text=${encodeURIComponent(outboundMessage)}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="bg-slate-800 hover:bg-slate-700 text-emerald-400 border border-emerald-500/30 font-bold py-3 rounded-xl text-xs flex items-center justify-center gap-2 transition"
+          >
+            <MessageCircle className="w-4 h-4" />
+            {t?.whatsappBtn || 'WhatsApp'}
+          </a>
+        </div>
+      )}
+    </div>
+  );
+})()}
 
             {trackedRide.status === 'completed' || trackedRide.status === 'cancelled' ? (
               <button
