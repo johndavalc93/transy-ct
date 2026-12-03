@@ -37,7 +37,7 @@ const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
 const supabase = createClient(supabaseUrl, supabaseAnonKey);
 
-const DRIVER_SHARE = 0.85; // 85% conductor, 15% Transy
+const DRIVER_SHARE = 0.85; //  conductor, 15% Transy
 
 const calcDriverEarnings = (ride) => {
   const gross = Number(ride?.fare ?? ride?.price ?? 0) || 0;
@@ -524,7 +524,7 @@ export default function App() {
             </div>
             <div>
               <h1 className="text-lg font-bold tracking-wide text-white">TRANSY DRIVER</h1>
-              <p className="text-xs text-slate-400">Portal exclusivo de conductores socios (85%)</p>
+              <p className="text-xs text-slate-400">Portal exclusivo de conductores socios ()</p>
             </div>
           </div>
 
@@ -836,7 +836,7 @@ export default function App() {
               : `SOLICITUDES DISPONIBLES (${availableRides.length})`}
           </span>
           <span>
-            Tus completados: {myCompletedRides.length} • Neto (85%):{' '}
+            Tus completados: {myCompletedRides.length} • Neto ():{' '}
             <strong className="text-emerald-400">${totalDriverNet.toFixed(2)}</strong>
           </span>
         </div>
@@ -858,7 +858,7 @@ export default function App() {
               </div>
               <div className="text-right">
                 <span className="text-[10px] uppercase tracking-wider text-emerald-300 font-bold block">
-                  Tu ganancia (85%)
+                  Tu ganancia ()
                 </span>
                 <p className="text-xl font-extrabold text-emerald-400">
                   ${calcDriverEarnings(activeRide).toFixed(2)}
@@ -977,7 +977,7 @@ export default function App() {
                   </div>
                   <div className="text-right">
                     <span className="text-[10px] uppercase tracking-wider text-emerald-300 font-bold block">
-                      Ganancia (85%)
+                      Ganancia ()
                     </span>
                     <p className="text-lg font-extrabold text-emerald-400">
                       ${calcDriverEarnings(ride).toFixed(2)}
