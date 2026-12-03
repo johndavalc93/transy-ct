@@ -21,7 +21,9 @@ import {
   Camera,
   UserPlus,
   LogIn,
-  Settings
+  Settings,
+  Eye,
+  EyeOff
 } from 'lucide-react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
@@ -37,19 +39,39 @@ const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
 const supabase = createClient(supabaseUrl, supabaseAnonKey);
 
-const DRIVER_SHARE = 0.85; //  conductor, 15% Transy
+const DRIVER_SHARE = 0.85;
+
+const COUNTRY_CODES = [
+  { code: '1', label: '🇺🇸 +1 (USA)' },
+  { code: '57', label: '🇨🇴 +57 (COL)' },
+  { code: '52', label: '🇲🇽 +52 (MEX)' },
+  { code: '1809', label: '🇩🇴 +1 (RD)' },
+  { code: '593', label: '🇪🇨 +593 (ECU)' },
+  { code: '51', label: '🇵🇪 +51 (PER)' },
+  { code: '34', label: '🇪🇸 +34 (ESP)' }
+];
 
 const calcDriverEarnings = (ride) => {
   const gross = Number(ride?.fare ?? ride?.price ?? 0) || 0;
   return +(gross * DRIVER_SHARE).toFixed(2);
 };
 
-// Convierte correo o celular en identificador de Supabase Auth
+// Normaliza el teléfono agregando el código del país seleccionado si el usuario puso solo el número local
+const formatFullPhone = (rawPhone, countryCode = '1') => {
+  const digits = String(rawPhone || '').replace(/\D/g, '');
+  if (!digits) return '';
+  if (digits.length === 10 && countryCode === '1') return `1${digits}`;
+  if (digits.startsWith(countryCode) && digits.length > 10) return digits;
+  return `${countryCode}${digits}`;
+};
+
+// Convierte correo o celular (con o sin +1) en identificador único de Supabase Auth
 const toAuthEmail = (identifier) => {
   const clean = identifier.trim().toLowerCase();
   if (clean.includes('@')) return clean;
   const digits = clean.replace(/\D/g, '');
-  return `${digits}@driver.transy.app`;
+  const normalized = digits.length === 10 ? `1${digits}` : digits;
+  return `${normalized}@driver.transy.app`;
 };
 
 export default function App() {
@@ -58,7 +80,12 @@ export default function App() {
   const [authMode, setAuthMode] = useState('login'); // 'login' | 'signup'
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+
   const [regName, setRegName] = useState('');
+  const [regCountry, setRegCountry] = useState('1');
   const [regPhone, setRegPhone] = useState('');
   const [regVehicle, setRegVehicle] = useState('');
   const [regPlate, setRegPlate] = useState('');
@@ -67,6 +94,8 @@ export default function App() {
 
   const [driverProfile, setDriverProfile] = useState(null);
   const [editingProfile, setEditingProfile] = useState(false);
+  const [editCountry, setEditCountry] = useState('1');
+  const [editLocalPhone, setEditLocalPhone] = useState('');
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
 
   const [isOnline, setIsOnline] = useState(
@@ -97,6 +126,25 @@ export default function App() {
     return () => listener.subscription.unsubscribe();
   }, []);
 
+  const syncPhoneEditorFields = (fullPhone) => {
+    const digits = String(fullPhone || '').replace(/\D/g, '');
+    if (digits.startsWith('1') && digits.length === 11) {
+      setEditCountry('1');
+      setEditLocalPhone(digits.slice(1));
+      return;
+    }
+    const found = COUNTRY_CODES.find(
+      (c) => c.code !== '1' && digits.startsWith(c.code) && digits.length > c.code.length + 6
+    );
+    if (found) {
+      setEditCountry(found.code);
+      setEditLocalPhone(digits.slice(found.code.length));
+    } else {
+      setEditCountry('1');
+      setEditLocalPhone(digits);
+    }
+  };
+
   const loadDriverProfile = async (userId, userMeta = {}) => {
     const { data, error } = await supabase
       .from('drivers')
@@ -111,8 +159,8 @@ export default function App() {
 
     if (data) {
       setDriverProfile(data);
+      syncPhoneEditorFields(data.phone);
     } else {
-      // Crear perfil inicial si el usuario se registró recientemente
       const fallbackProfile = {
         id: userId,
         full_name: userMeta.full_name || 'Conductor Transy',
@@ -127,7 +175,9 @@ export default function App() {
         .upsert(fallbackProfile)
         .select()
         .single();
-      setDriverProfile(inserted || fallbackProfile);
+      const activeProf = inserted || fallbackProfile;
+      setDriverProfile(activeProf);
+      syncPhoneEditorFields(activeProf.phone);
     }
   };
 
@@ -149,14 +199,23 @@ export default function App() {
         if (!regName.trim() || !regVehicle.trim() || !regPlate.trim()) {
           throw new Error('Completa tu nombre, vehículo y placa.');
         }
-        const phoneDigits = (regPhone || (!identifier.includes('@') ? identifier : '')).replace(/\D/g, '');
+        if (password.length < 6) {
+          throw new Error('La contraseña debe tener al menos 6 caracteres.');
+        }
+        if (password !== confirmPassword) {
+          throw new Error('Las contraseñas no coinciden. Revísalas e intenta nuevamente.');
+        }
+
+        const rawPhone = regPhone || (!identifier.includes('@') ? identifier : '');
+        const fullPhone = formatFullPhone(rawPhone, regCountry);
+
         const { data, error } = await supabase.auth.signUp({
           email: authEmail,
           password,
           options: {
             data: {
               full_name: regName.trim(),
-              phone: phoneDigits,
+              phone: fullPhone,
               email: identifier.includes('@') ? identifier.trim() : '',
               vehicle: regVehicle.trim(),
               plate: regPlate.trim().toUpperCase()
@@ -169,7 +228,7 @@ export default function App() {
           await supabase.from('drivers').upsert({
             id: data.user.id,
             full_name: regName.trim(),
-            phone: phoneDigits,
+            phone: fullPhone,
             email: identifier.includes('@') ? identifier.trim() : '',
             vehicle: regVehicle.trim(),
             plate: regPlate.trim().toUpperCase(),
@@ -188,6 +247,8 @@ export default function App() {
     await supabase.auth.signOut();
     setDriverProfile(null);
     setRides([]);
+    setPassword('');
+    setConfirmPassword('');
   };
 
   const handlePhotoUpload = async (e) => {
@@ -230,11 +291,13 @@ export default function App() {
     e.preventDefault();
     if (!session?.user || !driverProfile) return;
 
+    const fullPhone = formatFullPhone(editLocalPhone, editCountry);
+
     const { data, error } = await supabase
       .from('drivers')
       .update({
         full_name: driverProfile.full_name,
-        phone: (driverProfile.phone || '').replace(/\D/g, ''),
+        phone: fullPhone,
         vehicle: driverProfile.vehicle,
         plate: (driverProfile.plate || '').toUpperCase()
       })
@@ -246,6 +309,7 @@ export default function App() {
       setDbError(error.message);
     } else {
       setDriverProfile(data);
+      syncPhoneEditorFields(data.phone);
       setEditingProfile(false);
     }
   };
@@ -372,7 +436,6 @@ export default function App() {
   );
   const totalDriverNet = myCompletedRides.reduce((sum, r) => sum + calcDriverEarnings(r), 0);
 
-  // Solo muestra el viaje activo asignado a ESTE conductor
   const activeRide = rides.find(
     (r) =>
       ['accepted', 'arrived', 'in_progress'].includes(r.status) &&
@@ -515,6 +578,11 @@ export default function App() {
   }
 
   if (!session?.user) {
+    const passwordsMismatch =
+      authMode === 'signup' &&
+      confirmPassword.length > 0 &&
+      password !== confirmPassword;
+
     return (
       <div className="min-h-screen bg-slate-950 flex items-center justify-center p-4">
         <div className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-2xl space-y-5">
@@ -524,7 +592,7 @@ export default function App() {
             </div>
             <div>
               <h1 className="text-lg font-bold tracking-wide text-white">TRANSY DRIVER</h1>
-              <p className="text-xs text-slate-400">Portal exclusivo de conductores socios ()</p>
+              <p className="text-xs text-slate-400">Portal exclusivo de conductores socios</p>
             </div>
           </div>
 
@@ -534,6 +602,7 @@ export default function App() {
               onClick={() => {
                 setAuthMode('login');
                 setAuthError('');
+                setConfirmPassword('');
               }}
               className={`py-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition ${
                 authMode === 'login'
@@ -584,7 +653,7 @@ export default function App() {
                       required
                       value={regVehicle}
                       onChange={(e) => setRegVehicle(e.target.value)}
-                      placeholder="Black Toyota Camry"
+                      placeholder="White Mazda 3"
                       className="w-full bg-slate-950 border border-slate-800 focus:border-sky-500 rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
                     />
                   </div>
@@ -595,7 +664,7 @@ export default function App() {
                       required
                       value={regPlate}
                       onChange={(e) => setRegPlate(e.target.value)}
-                      placeholder="CT-12345"
+                      placeholder="BT94756"
                       className="w-full bg-slate-950 border border-slate-800 focus:border-sky-500 rounded-xl px-3.5 py-2.5 text-sm text-white uppercase outline-none"
                     />
                   </div>
@@ -603,16 +672,29 @@ export default function App() {
 
                 <div>
                   <label className="block text-xs text-slate-400 mb-1">
-                    Celular para SMS / WhatsApp (10 dígitos)
+                    Celular para SMS / WhatsApp
                   </label>
-                  <input
-                    type="tel"
-                    required
-                    value={regPhone}
-                    onChange={(e) => setRegPhone(e.target.value)}
-                    placeholder="2035550199"
-                    className="w-full bg-slate-950 border border-slate-800 focus:border-sky-500 rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
-                  />
+                  <div className="flex gap-2">
+                    <select
+                      value={regCountry}
+                      onChange={(e) => setRegCountry(e.target.value)}
+                      className="bg-slate-950 border border-slate-800 focus:border-sky-500 rounded-xl px-2.5 py-2.5 text-xs text-white outline-none shrink-0"
+                    >
+                      {COUNTRY_CODES.map((c) => (
+                        <option key={c.code} value={c.code}>
+                          {c.label}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      type="tel"
+                      required
+                      value={regPhone}
+                      onChange={(e) => setRegPhone(e.target.value)}
+                      placeholder="2035550199"
+                      className="w-full bg-slate-950 border border-slate-800 focus:border-sky-500 rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
+                    />
+                  </div>
                 </div>
               </>
             )}
@@ -633,16 +715,64 @@ export default function App() {
 
             <div>
               <label className="block text-xs text-slate-400 mb-1">Contraseña</label>
-              <input
-                type="password"
-                required
-                minLength={6}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="Mínimo 6 caracteres"
-                className="w-full bg-slate-950 border border-slate-800 focus:border-sky-500 rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
-              />
+              <div className="relative">
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  required
+                  minLength={6}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Mínimo 6 caracteres"
+                  className="w-full bg-slate-950 border border-slate-800 focus:border-sky-500 rounded-xl pl-3.5 pr-11 py-2.5 text-sm text-white outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword(!showPassword)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-200 transition"
+                  title={showPassword ? 'Ocultar contraseña' : 'Ver contraseña'}
+                >
+                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
             </div>
+
+            {authMode === 'signup' && (
+              <div>
+                <label className="block text-xs text-slate-400 mb-1">Confirmar contraseña</label>
+                <div className="relative">
+                  <input
+                    type={showConfirmPassword ? 'text' : 'password'}
+                    required
+                    minLength={6}
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    placeholder="Repite tu contraseña"
+                    className={`w-full bg-slate-950 border rounded-xl pl-3.5 pr-11 py-2.5 text-sm text-white outline-none ${
+                      passwordsMismatch
+                        ? 'border-rose-500 focus:border-rose-500'
+                        : 'border-slate-800 focus:border-sky-500'
+                    }`}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowConfirmPassword(!showConfirmPassword)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-200 transition"
+                    title={showConfirmPassword ? 'Ocultar contraseña' : 'Ver contraseña'}
+                  >
+                    {showConfirmPassword ? (
+                      <EyeOff className="w-4 h-4" />
+                    ) : (
+                      <Eye className="w-4 h-4" />
+                    )}
+                  </button>
+                </div>
+                {passwordsMismatch && (
+                  <p className="text-[11px] text-rose-400 mt-1">
+                    Las contraseñas no coinciden.
+                  </p>
+                )}
+              </div>
+            )}
 
             {authError && (
               <p className="text-xs text-rose-400 bg-rose-950/50 border border-rose-500/30 p-2.5 rounded-xl">
@@ -652,8 +782,8 @@ export default function App() {
 
             <button
               type="submit"
-              disabled={submittingAuth}
-              className="w-full bg-sky-500 hover:bg-sky-400 disabled:opacity-60 text-slate-950 font-bold py-3 rounded-xl transition"
+              disabled={submittingAuth || passwordsMismatch}
+              className="w-full bg-sky-500 hover:bg-sky-400 disabled:opacity-50 text-slate-950 font-bold py-3 rounded-xl transition"
             >
               {submittingAuth
                 ? 'Procesando...'
@@ -778,18 +908,31 @@ export default function App() {
                 placeholder="Nombre completo"
                 className="bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white"
               />
-              <input
-                type="tel"
-                value={driverProfile.phone || ''}
-                onChange={(e) => setDriverProfile({ ...driverProfile, phone: e.target.value })}
-                placeholder="Teléfono (12035550199)"
-                className="bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white"
-              />
+              <div className="flex gap-1.5">
+                <select
+                  value={editCountry}
+                  onChange={(e) => setEditCountry(e.target.value)}
+                  className="bg-slate-950 border border-slate-800 rounded-xl px-2 py-2 text-xs text-white shrink-0"
+                >
+                  {COUNTRY_CODES.map((c) => (
+                    <option key={c.code} value={c.code}>
+                      {c.label}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="tel"
+                  value={editLocalPhone}
+                  onChange={(e) => setEditLocalPhone(e.target.value)}
+                  placeholder="2035550199"
+                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white"
+                />
+              </div>
               <input
                 type="text"
                 value={driverProfile.vehicle || ''}
                 onChange={(e) => setDriverProfile({ ...driverProfile, vehicle: e.target.value })}
-                placeholder="Vehículo (Ej. White 2016 Mazda 3)"
+                placeholder="Vehículo (Ej. White Mazda 3)"
                 className="bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white"
               />
               <input
@@ -836,7 +979,7 @@ export default function App() {
               : `SOLICITUDES DISPONIBLES (${availableRides.length})`}
           </span>
           <span>
-            Tus completados: {myCompletedRides.length} • Neto ():{' '}
+            Tus completados: {myCompletedRides.length} • Ganancia neta:{' '}
             <strong className="text-emerald-400">${totalDriverNet.toFixed(2)}</strong>
           </span>
         </div>
@@ -858,7 +1001,7 @@ export default function App() {
               </div>
               <div className="text-right">
                 <span className="text-[10px] uppercase tracking-wider text-emerald-300 font-bold block">
-                  Tu ganancia ()
+                  Tu ganancia
                 </span>
                 <p className="text-xl font-extrabold text-emerald-400">
                   ${calcDriverEarnings(activeRide).toFixed(2)}
@@ -977,7 +1120,7 @@ export default function App() {
                   </div>
                   <div className="text-right">
                     <span className="text-[10px] uppercase tracking-wider text-emerald-300 font-bold block">
-                      Ganancia ()
+                      Tu ganancia
                     </span>
                     <p className="text-lg font-extrabold text-emerald-400">
                       ${calcDriverEarnings(ride).toFixed(2)}
