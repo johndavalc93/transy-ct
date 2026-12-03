@@ -429,7 +429,10 @@ export default function App() {
     if (!mapRef.current || mapInstance.current) return;
 
     const map = L.map(mapRef.current, { zoomControl: false, attributionControl: false }).setView([pickupCoords.lat, pickupCoords.lng], 12);
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(map);
+    L.tileLayer(
+      'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',
+      { maxZoom: 16 }
+    ).addTo(map);
 
     map.on('click', (e) => {
       if (!pinAdjustModeRef.current) return;
@@ -446,6 +449,27 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    const pickupPinIcon = L.divIcon({
+      className: '',
+      html: '<div class="transy-pin-pickup"></div>',
+      iconSize: [16, 16],
+      iconAnchor: [8, 8],
+    });
+
+    const dropoffPinIcon = L.divIcon({
+      className: '',
+      html: '<div class="transy-pin-dropoff"></div>',
+      iconSize: [16, 16],
+      iconAnchor: [8, 8],
+    });
+
+    const driverPulseIcon = L.divIcon({
+      className: '',
+      html: '<div class="transy-pulse-marker"><span class="transy-pulse-ring"></span><span class="transy-pulse-core"></span></div>',
+      iconSize: [28, 28],
+      iconAnchor: [14, 14],
+    });
+
     const updateLiveOrQuoteRoute = async () => {
       const isLiveStage =
         trackedRide && (trackedRide.status === 'accepted' || trackedRide.status === 'in_progress');
@@ -494,25 +518,29 @@ export default function App() {
             if (mapInstance.current && layerGroup.current) {
               layerGroup.current.clearLayers();
               const coords = route.geometry.coordinates.map(([lng, lat]) => [lat, lng]);
+              const routeColor = trackedRide.status === 'accepted' ? '#10b981' : '#38bdf8';
+
               L.polyline(coords, {
-                color: trackedRide.status === 'accepted' ? '#10b981' : '#38bdf8',
-                weight: 5
+                color: routeColor,
+                weight: 9,
+                opacity: 0.22,
+                lineCap: 'round'
               }).addTo(layerGroup.current);
 
-              const driverMarker = L.circleMarker([drvLat, drvLng], {
-                radius: 9,
-                fillColor: '#10b981',
-                color: '#ffffff',
-                weight: 2.5,
-                opacity: 1,
-                fillOpacity: 0.95
-              })
-                .bindPopup(DRIVER_PROFILE.name)
+              L.polyline(coords, {
+                color: routeColor,
+                weight: 4.5,
+                opacity: 0.95,
+                lineCap: 'round'
+              }).addTo(layerGroup.current);
+
+              const driverMarker = L.marker([drvLat, drvLng], { icon: driverPulseIcon })
+                .bindPopup(trackedRide?.driver_name || DRIVER_PROFILE.name)
                 .addTo(layerGroup.current);
 
-              L.marker([pLat, pLng]).addTo(layerGroup.current);
+              L.marker([pLat, pLng], { icon: pickupPinIcon }).addTo(layerGroup.current);
               if (trackedRide.status === 'in_progress') {
-                L.marker([dLat, dLng]).addTo(layerGroup.current);
+                L.marker([dLat, dLng], { icon: dropoffPinIcon }).addTo(layerGroup.current);
               }
 
               const bounds = L.latLngBounds([
@@ -521,7 +549,7 @@ export default function App() {
                 [pLat, pLng],
                 [dLat, dLng]
               ]);
-              mapInstance.current.fitBounds(bounds, { padding: [35, 35] });
+              mapInstance.current.fitBounds(bounds, { padding: [38, 38] });
             }
             return;
           }
@@ -546,17 +574,36 @@ export default function App() {
           if (mapInstance.current && layerGroup.current) {
             layerGroup.current.clearLayers();
             const coords = route.geometry.coordinates.map(([lng, lat]) => [lat, lng]);
-            const polyline = L.polyline(coords, { color: '#10b981', weight: 5 }).addTo(layerGroup.current);
 
-            const pickupMarker = L.marker([pickupCoords.lat, pickupCoords.lng], { draggable: true }).addTo(layerGroup.current);
+            L.polyline(coords, {
+              color: '#10b981',
+              weight: 9,
+              opacity: 0.22,
+              lineCap: 'round'
+            }).addTo(layerGroup.current);
+
+            const polyline = L.polyline(coords, {
+              color: '#10b981',
+              weight: 4.5,
+              opacity: 0.95,
+              lineCap: 'round'
+            }).addTo(layerGroup.current);
+
+            const pickupMarker = L.marker([pickupCoords.lat, pickupCoords.lng], {
+              draggable: true,
+              icon: pickupPinIcon
+            }).addTo(layerGroup.current);
+
             pickupMarker.on('dragend', () => {
               const pos = pickupMarker.getLatLng();
               applyPickupPinLocation(pos.lat, pos.lng, false);
             });
 
-            L.marker([dropoffCoords.lat, dropoffCoords.lng]).addTo(layerGroup.current);
+            L.marker([dropoffCoords.lat, dropoffCoords.lng], {
+              icon: dropoffPinIcon
+            }).addTo(layerGroup.current);
 
-            mapInstance.current.fitBounds(polyline.getBounds(), { padding: [35, 35] });
+            mapInstance.current.fitBounds(polyline.getBounds(), { padding: [38, 38] });
           }
         }
       } catch (err) {
@@ -1035,7 +1082,7 @@ export default function App() {
       <main className="max-w-xl w-full mx-auto px-4 pt-4 space-y-4">
         <div className="space-y-1.5">
           <div
-            className={`relative rounded-2xl overflow-hidden border shadow-xl bg-slate-900 transition-all duration-200 ${
+            className={`relative rounded-2xl overflow-hidden border shadow-xl bg-slate-950 transition-all duration-200 ${
               pinAdjustMode || hasAssignedDriver
                 ? 'h-80 sm:h-96 border-emerald-500/70'
                 : 'h-56 sm:h-64 border-slate-800'
