@@ -289,10 +289,10 @@ export default function App() {
     if (mapInstance.current) {
       const timer = setTimeout(() => {
         mapInstance.current?.invalidateSize();
-      }, 220);
+      }, 180);
       return () => clearTimeout(timer);
     }
-  }, [pinAdjustMode]);
+  }, [pinAdjustMode, currentRideId, trackedRide?.status]);
 
   const fetchRides = async () => {
     const { data, error } = await supabase
@@ -1163,10 +1163,10 @@ export default function App() {
       <main className="max-w-xl w-full mx-auto px-4 pt-4 space-y-4">
         <div className="space-y-1.5">
           <div
-            className={`relative rounded-2xl overflow-hidden border shadow-xl bg-slate-950 transition-all duration-200 ${
+            className={`relative rounded-2xl overflow-hidden border shadow-xl bg-slate-950 h-56 transition-colors duration-200 ${
               pinAdjustMode || hasAssignedDriver
-                ? 'h-80 sm:h-96 border-emerald-500/70'
-                : 'h-56 sm:h-64 border-slate-800'
+                ? 'border-emerald-500/70'
+                : 'border-slate-800'
             }`}
           >
             <div ref={mapRef} className="w-full h-full z-10" />
