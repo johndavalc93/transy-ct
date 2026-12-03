@@ -75,6 +75,42 @@ const toAuthEmail = (identifier) => {
   return `${normalized}@driver.transy.app`;
 };
 
+const haversineMiles = (a, b) => {
+  if (!a || !b) return 0;
+  const toRad = (v) => (v * Math.PI) / 180;
+  const R = 3958.8;
+  const dLat = toRad(b[0] - a[0]);
+  const dLng = toRad(b[1] - a[1]);
+  const x =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(a[0])) * Math.cos(toRad(b[0])) * Math.sin(dLng / 2) ** 2;
+  return +(R * 2 * Math.atan2(Math.sqrt(x), Math.sqrt(1 - x))).toFixed(1);
+};
+
+const fetchOsrmLeg = async (fromCoords, toCoords) => {
+  if (!fromCoords || !toCoords) return null;
+  try {
+    const url = `https://router.project-osrm.org/route/v1/driving/${fromCoords[1]},${fromCoords[0]};${toCoords[1]},${toCoords[0]}?overview=full&geometries=geojson`;
+    const res = await fetch(url);
+    const json = await res.json();
+    const route = json?.routes?.[0];
+    if (route?.geometry?.coordinates) {
+      return {
+        miles: +(route.distance * 0.000621371).toFixed(1),
+        minutes: Math.max(1, Math.round(route.duration / 60)),
+        latLngs: route.geometry.coordinates.map(([lng, lat]) => [lat, lng]),
+      };
+    }
+  } catch {}
+
+  const fallbackMiles = haversineMiles(fromCoords, toCoords);
+  return {
+    miles: fallbackMiles,
+    minutes: Math.max(1, Math.round(fallbackMiles * 2.2)),
+    latLngs: [fromCoords, toCoords],
+  };
+};
+
 export default function App() {
   const [session, setSession] = useState(null);
   const [authLoading, setAuthLoading] = useState(true);
@@ -107,6 +143,10 @@ export default function App() {
   const [dbError, setDbError] = useState(null);
   const [gpsStatus, setGpsStatus] = useState('Buscando GPS...');
   const [driverCoords, setDriverCoords] = useState([41.3839, -72.9026]);
+  const [tripMetrics, setTripMetrics] = useState({
+    pickupLeg: null, // { miles, minutes } desde conductor hasta recogida
+    tripLeg: null,   // { miles, minutes } desde recogida hasta destino
+  });
 
   const mapContainerRef = useRef(null);
   const mapInstanceRef = useRef(null);
@@ -410,6 +450,18 @@ export default function App() {
     return lat != null && lng != null ? [Number(lat), Number(lng)] : null;
   };
 
+  const formatRideTripSummary = (ride, fallbackLeg = null) => {
+    const miles = Number(ride?.distance_miles ?? fallbackLeg?.miles ?? 0);
+    const minutes = Number(ride?.duration_min ?? fallbackLeg?.minutes ?? 0);
+    if (miles > 0 || minutes > 0) {
+      const parts = [];
+      if (miles > 0) parts.push(`${miles.toFixed(1)} mi`);
+      if (minutes > 0) parts.push(`${Math.round(minutes)} min`);
+      return parts.join(' · ');
+    }
+    return [ride?.distance_text, ride?.duration_text].filter(Boolean).join(' · ');
+  };
+
   const renderPaymentBadge = (ride) => {
     const isStripePaid = ride?.payment_method === 'stripe' && ride?.payment_status === 'paid';
     if (isStripePaid) {
@@ -492,93 +544,115 @@ export default function App() {
     const targetRide = activeRide || availableRides[0];
     const pCoords = getPickupCoords(targetRide);
     const dCoords = getDropoffCoords(targetRide);
+    const driverBucket = `${driverCoords[0].toFixed(3)},${driverCoords[1].toFixed(3)}`;
 
     const routeKey = targetRide
-      ? `${targetRide.id}-${pCoords?.join(',')}-${dCoords?.join(',')}`
+      ? `${targetRide.id}-${targetRide.status}-${pCoords?.join(',')}-${dCoords?.join(',')}-${driverBucket}`
       : 'none';
 
     if (lastRouteKeyRef.current === routeKey) return;
     lastRouteKeyRef.current = routeKey;
 
-    routeLayerRef.current.clearLayers();
-
-    if (!pCoords && !dCoords) {
+    if (!targetRide || (!pCoords && !dCoords)) {
+      routeLayerRef.current.clearLayers();
+      setTripMetrics({ pickupLeg: null, tripLeg: null });
       mapInstanceRef.current.setView(driverCoords, 14);
       return;
     }
 
-    const pickupPinIcon = L.divIcon({
-      className: '',
-      html: '<div class="transy-pin-pickup"></div>',
-      iconSize: [16, 16],
-      iconAnchor: [8, 8],
-    });
-
-    const dropoffPinIcon = L.divIcon({
-      className: '',
-      html: '<div class="transy-pin-dropoff"></div>',
-      iconSize: [16, 16],
-      iconAnchor: [8, 8],
-    });
-
-    if (pCoords) {
-      L.marker(pCoords, { icon: pickupPinIcon })
-        .bindPopup(`Recogida: ${getPickupText(targetRide)}`)
-        .addTo(routeLayerRef.current);
-    }
-    if (dCoords) {
-      L.marker(dCoords, { icon: dropoffPinIcon })
-        .bindPopup(`Destino: ${getDropoffText(targetRide)}`)
-        .addTo(routeLayerRef.current);
-    }
+    let cancelled = false;
 
     const drawRoadRoute = async () => {
-      if (pCoords && dCoords) {
-        try {
-          const url = `https://router.project-osrm.org/route/v1/driving/${pCoords[1]},${pCoords[0]};${dCoords[1]},${dCoords[0]}?overview=full&geometries=geojson`;
-          const res = await fetch(url);
-          const json = await res.json();
+      const [pickupLegData, tripLegData] = await Promise.all([
+        pCoords ? fetchOsrmLeg(driverCoords, pCoords) : Promise.resolve(null),
+        pCoords && dCoords ? fetchOsrmLeg(pCoords, dCoords) : Promise.resolve(null),
+      ]);
 
-          if (json.routes && json.routes[0]?.geometry?.coordinates) {
-            const roadLatLngs = json.routes[0].geometry.coordinates.map(
-              ([lng, lat]) => [lat, lng]
-            );
-            L.polyline(roadLatLngs, {
-              color: '#38bdf8',
-              weight: 9,
-              opacity: 0.22,
-              lineCap: 'round',
-            }).addTo(routeLayerRef.current);
+      if (cancelled) return;
 
-            const roadPolyline = L.polyline(roadLatLngs, {
-              color: '#38bdf8',
-              weight: 4,
-              opacity: 0.95,
-              lineCap: 'round',
-            }).addTo(routeLayerRef.current);
+      setTripMetrics({
+        pickupLeg: pickupLegData
+          ? { miles: pickupLegData.miles, minutes: pickupLegData.minutes }
+          : null,
+        tripLeg: tripLegData
+          ? { miles: tripLegData.miles, minutes: tripLegData.minutes }
+          : null,
+      });
 
-            mapInstanceRef.current.fitBounds(roadPolyline.getBounds(), {
-              padding: [35, 35],
-            });
-            return;
-          }
-        } catch {}
+      routeLayerRef.current.clearLayers();
 
-        const fallbackLine = L.polyline([pCoords, dCoords], {
+      const pickupPinIcon = L.divIcon({
+        className: '',
+        html: '<div class="transy-pin-pickup"></div>',
+        iconSize: [16, 16],
+        iconAnchor: [8, 8],
+      });
+
+      const dropoffPinIcon = L.divIcon({
+        className: '',
+        html: '<div class="transy-pin-dropoff"></div>',
+        iconSize: [16, 16],
+        iconAnchor: [8, 8],
+      });
+
+      if (pCoords) {
+        L.marker(pCoords, { icon: pickupPinIcon })
+          .bindPopup(`Recogida: ${getPickupText(targetRide)}`)
+          .addTo(routeLayerRef.current);
+      }
+      if (dCoords) {
+        L.marker(dCoords, { icon: dropoffPinIcon })
+          .bindPopup(`Destino: ${getDropoffText(targetRide)}`)
+          .addTo(routeLayerRef.current);
+      }
+
+      const boundsPoints = [driverCoords];
+      if (pCoords) boundsPoints.push(pCoords);
+      if (dCoords) boundsPoints.push(dCoords);
+
+      if (
+        pickupLegData?.latLngs?.length &&
+        targetRide.status !== 'in_progress'
+      ) {
+        L.polyline(pickupLegData.latLngs, {
+          color: '#10b981',
+          weight: 4,
+          opacity: 0.85,
+          dashArray: '8, 8',
+          lineCap: 'round',
+        }).addTo(routeLayerRef.current);
+        boundsPoints.push(...pickupLegData.latLngs);
+      }
+
+      if (tripLegData?.latLngs?.length) {
+        L.polyline(tripLegData.latLngs, {
+          color: '#38bdf8',
+          weight: 9,
+          opacity: 0.22,
+          lineCap: 'round',
+        }).addTo(routeLayerRef.current);
+
+        L.polyline(tripLegData.latLngs, {
           color: '#38bdf8',
           weight: 4,
+          opacity: 0.95,
+          lineCap: 'round',
         }).addTo(routeLayerRef.current);
-        mapInstanceRef.current.fitBounds(fallbackLine.getBounds(), {
+        boundsPoints.push(...tripLegData.latLngs);
+      }
+
+      if (boundsPoints.length > 1) {
+        mapInstanceRef.current.fitBounds(L.latLngBounds(boundsPoints), {
           padding: [35, 35],
         });
-      } else {
-        const single = pCoords || dCoords;
-        mapInstanceRef.current.setView(single, 14);
       }
     };
 
     drawRoadRoute();
-  }, [session?.user, activeRide, availableRides]);
+    return () => {
+      cancelled = true;
+    };
+  }, [session?.user, activeRide, availableRides, driverCoords]);
 
   const updateStatus = async (id, status) => {
     const payload = { status };
@@ -842,6 +916,10 @@ export default function App() {
       : getDropoffText(activeRide)
     : '';
 
+  const activeTripSummary = activeRide
+    ? formatRideTripSummary(activeRide, tripMetrics.tripLeg)
+    : '';
+
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col">
       <header className="border-b border-slate-800 bg-slate-900/90 backdrop-blur sticky top-0 z-20">
@@ -1053,6 +1131,44 @@ export default function App() {
               </div>
             </div>
 
+            <div className="grid grid-cols-2 gap-2.5">
+              <div
+                className={`rounded-xl p-3 border ${
+                  isEnRouteToPickup
+                    ? 'bg-emerald-950/35 border-emerald-500/40'
+                    : 'bg-slate-950/70 border-slate-800/80'
+                }`}
+              >
+                <span className="text-[10px] uppercase tracking-wider font-bold text-emerald-400 block">
+                  {isEnRouteToPickup ? 'Hasta recogida (en vivo)' : 'Recogida completada'}
+                </span>
+                <p className="text-sm font-extrabold text-white mt-0.5 flex items-center gap-1.5">
+                  <Clock className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                  {isEnRouteToPickup
+                    ? tripMetrics.pickupLeg
+                      ? `${tripMetrics.pickupLeg.miles} mi · ${tripMetrics.pickupLeg.minutes} min`
+                      : 'Calculando...'
+                    : 'Pasajero a bordo'}
+                </p>
+              </div>
+
+              <div
+                className={`rounded-xl p-3 border ${
+                  !isEnRouteToPickup
+                    ? 'bg-sky-950/40 border-sky-500/45'
+                    : 'bg-slate-950/70 border-slate-800/80'
+                }`}
+              >
+                <span className="text-[10px] uppercase tracking-wider font-bold text-sky-400 block">
+                  Recogida → Destino
+                </span>
+                <p className="text-sm font-extrabold text-white mt-0.5 flex items-center gap-1.5">
+                  <Navigation className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                  {activeTripSummary || 'Calculando...'}
+                </p>
+              </div>
+            </div>
+
             <div className="space-y-2 text-xs text-slate-300 bg-slate-950/70 p-3.5 rounded-xl border border-slate-800/80">
               <p className="flex items-center gap-2">
                 <MapPin className="w-4 h-4 text-emerald-400 shrink-0" />
@@ -1142,62 +1258,98 @@ export default function App() {
           </div>
         ) : (
           <div className="space-y-3">
-            {availableRides.map((ride) => (
-              <div
-                key={ride.id}
-                className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3.5"
-              >
-                <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="text-xs font-bold text-sky-400 uppercase">
-                        {ride.service_type || 'TRANSY'}
-                      </span>
-                      {renderPaymentBadge(ride)}
-                    </div>
-                    <h3 className="text-base font-bold text-white mt-1">
-                      {ride.passenger_name || ride.customer_name || 'Pasajero Transy'}
-                    </h3>
-                  </div>
-                  <div className="text-right">
-                    <span className="text-[10px] uppercase tracking-wider text-emerald-300 font-bold block">
-                      Tu ganancia
-                    </span>
-                    <p className="text-lg font-extrabold text-emerald-400">
-                      ${calcDriverEarnings(ride).toFixed(2)}
-                    </p>
-                    <p className="text-[11px] text-slate-400">
-                      Tarifa: ${Number(ride.fare ?? ride.price ?? 0).toFixed(2)}
-                    </p>
-                    {(ride.distance_text || ride.duration_text) && (
-                      <p className="text-xs text-slate-400 flex items-center justify-end gap-1">
-                        <Clock className="w-3 h-3" />
-                        {[ride.distance_text, ride.duration_text].filter(Boolean).join(' · ')}
-                      </p>
-                    )}
-                  </div>
-                </div>
+            {availableRides.map((ride, idx) => {
+              const rideSummary = formatRideTripSummary(
+                ride,
+                idx === 0 ? tripMetrics.tripLeg : null
+              );
+              const pCoords = getPickupCoords(ride);
+              const pickupApproxMiles = pCoords ? haversineMiles(driverCoords, pCoords) : null;
+              const pickupInfoText =
+                idx === 0 && tripMetrics.pickupLeg
+                  ? `${tripMetrics.pickupLeg.miles} mi · ${tripMetrics.pickupLeg.minutes} min`
+                  : pickupApproxMiles != null
+                  ? `~${pickupApproxMiles} mi · ~${Math.max(1, Math.round(pickupApproxMiles * 2.2))} min`
+                  : null;
 
-                <div className="space-y-1.5 text-xs text-slate-300">
-                  <p className="flex items-center gap-2">
-                    <MapPin className="w-4 h-4 text-emerald-400 shrink-0" />
-                    <span>{getPickupText(ride)}</span>
-                  </p>
-                  <p className="flex items-center gap-2">
-                    <Navigation className="w-4 h-4 text-rose-400 shrink-0" />
-                    <span>{getDropoffText(ride)}</span>
-                  </p>
-                </div>
-
-                <button
-                  onClick={() => updateStatus(ride.id, 'accepted')}
-                  className="w-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold py-3 rounded-xl flex items-center justify-center gap-2 transition"
+              return (
+                <div
+                  key={ride.id}
+                  className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3.5"
                 >
-                  <CheckCircle2 className="w-4 h-4" />
-                  Aceptar Viaje
-                </button>
-              </div>
-            ))}
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-xs font-bold text-sky-400 uppercase">
+                          {ride.service_type || 'TRANSY'}
+                        </span>
+                        {renderPaymentBadge(ride)}
+                      </div>
+                      <h3 className="text-base font-bold text-white mt-1">
+                        {ride.passenger_name || ride.customer_name || 'Pasajero Transy'}
+                      </h3>
+                    </div>
+                    <div className="text-right">
+                      <span className="text-[10px] uppercase tracking-wider text-emerald-300 font-bold block">
+                        Tu ganancia
+                      </span>
+                      <p className="text-lg font-extrabold text-emerald-400">
+                        ${calcDriverEarnings(ride).toFixed(2)}
+                      </p>
+                      <p className="text-[11px] text-slate-400">
+                        Tarifa: ${Number(ride.fare ?? ride.price ?? 0).toFixed(2)}
+                      </p>
+                    </div>
+                  </div>
+
+                  {(pickupInfoText || rideSummary) && (
+                    <div className="grid grid-cols-2 gap-2 text-xs">
+                      {pickupInfoText && (
+                        <div className="bg-slate-950/80 border border-slate-800 rounded-xl px-3 py-2">
+                          <span className="text-[10px] uppercase tracking-wider text-emerald-400 font-bold block">
+                            Hasta recogida
+                          </span>
+                          <span className="text-slate-200 font-bold flex items-center gap-1 mt-0.5">
+                            <Clock className="w-3 h-3 text-emerald-400 shrink-0" />
+                            {pickupInfoText}
+                          </span>
+                        </div>
+                      )}
+                      {rideSummary && (
+                        <div className="bg-slate-950/80 border border-slate-800 rounded-xl px-3 py-2">
+                          <span className="text-[10px] uppercase tracking-wider text-sky-400 font-bold block">
+                            Viaje total
+                          </span>
+                          <span className="text-slate-200 font-bold flex items-center gap-1 mt-0.5">
+                            <Navigation className="w-3 h-3 text-sky-400 shrink-0" />
+                            {rideSummary}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="space-y-1.5 text-xs text-slate-300">
+                    <p className="flex items-center gap-2">
+                      <MapPin className="w-4 h-4 text-emerald-400 shrink-0" />
+                      <span>{getPickupText(ride)}</span>
+                    </p>
+                    <p className="flex items-center gap-2">
+                      <Navigation className="w-4 h-4 text-rose-400 shrink-0" />
+                      <span>{getDropoffText(ride)}</span>
+                    </p>
+                  </div>
+
+                  <button
+                    onClick={() => updateStatus(ride.id, 'accepted')}
+                    className="w-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold py-3 rounded-xl flex items-center justify-center gap-2 transition"
+                  >
+                    <CheckCircle2 className="w-4 h-4" />
+                    Aceptar Viaje
+                  </button>
+                </div>
+              );
+            })}
           </div>
         )}
       </main>
