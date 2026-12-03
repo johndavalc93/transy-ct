@@ -449,27 +449,32 @@ export default function App() {
   useEffect(() => {
     if (!session?.user || !mapContainerRef.current) return;
 
-    if (!mapInstanceRef.current) {
+   if (!mapInstanceRef.current) {
       mapInstanceRef.current = L.map(mapContainerRef.current, {
-        zoomControl: true,
-      }).setView(driverCoords, 13);
+        zoomControl: false,
+      }).setView(driverCoords, 14);
 
-      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        attribution: '&copy; OpenStreetMap contributors',
+      L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_nolabels/{z}/{x}/{y}{r}.png', {
+        attribution: '&copy; OpenStreetMap &copy; CARTO',
+        subdomains: 'abcd',
         maxZoom: 19,
       }).addTo(mapInstanceRef.current);
 
-      driverMarkerRef.current = L.circleMarker(driverCoords, {
-        radius: 8,
-        fillColor: '#0284c7',
-        color: '#ffffff',
-        weight: 2,
-        opacity: 1,
-        fillOpacity: 1,
-      })
-        .bindPopup('Tu ubicación')
+      const pulseIcon = L.divIcon({
+        className: '',
+        html: '<div class="transy-pulse-marker"><span class="transy-pulse-ring"></span><span class="transy-pulse-core"></span></div>',
+        iconSize: [28, 28],
+        iconAnchor: [14, 14],
+      });
+
+      driverMarkerRef.current = L.marker(driverCoords, { icon: pulseIcon })
+        .bindPopup('Tu posición en vivo')
         .addTo(mapInstanceRef.current);
 
+      routeLayerRef.current = L.layerGroup().addTo(mapInstanceRef.current);
+    } else if (driverMarkerRef.current) {
+      driverMarkerRef.current.setLatLng(driverCoords);
+    }
       routeLayerRef.current = L.layerGroup().addTo(mapInstanceRef.current);
     } else if (driverMarkerRef.current) {
       driverMarkerRef.current.setLatLng(driverCoords);
