@@ -561,10 +561,11 @@ export default function App() {
     const targetRide = activeRide || availableRides[0];
     const pCoords = getPickupCoords(targetRide);
     const dCoords = getDropoffCoords(targetRide);
+    const isTripStarted = targetRide?.status === 'in_progress';
     const driverBucket = `${driverCoords[0].toFixed(3)},${driverCoords[1].toFixed(3)}`;
 
     const routeKey = targetRide
-      ? `${targetRide.id}-${targetRide.status}-${pCoords?.join(',')}-${dCoords?.join(',')}-${driverBucket}`
+      ? `${targetRide.id}-${targetRide.status}-${pCoords?.join(',')}-${dCoords?.join(',')}-${isTripStarted ? 'trip' : driverBucket}`
       : 'none';
 
     if (lastRouteKeyRef.current === routeKey) return;
@@ -607,55 +608,67 @@ export default function App() {
 
       const dropoffPinIcon = L.divIcon({
         className: '',
-        html: '<div class="transy-pin-dropoff"></div>',
+        html: '<div className="transy-pin-dropoff"></div>',
         iconSize: [16, 16],
         iconAnchor: [8, 8],
       });
 
-      if (pCoords) {
-        L.marker(pCoords, { icon: pickupPinIcon })
-          .bindPopup(`Recogida: ${getPickupText(targetRide)}`)
-          .addTo(routeLayerRef.current);
-      }
-      if (dCoords) {
-        L.marker(dCoords, { icon: dropoffPinIcon })
-          .bindPopup(`Destino: ${getDropoffText(targetRide)}`)
-          .addTo(routeLayerRef.current);
-      }
+      const boundsPoints = [];
 
-      const boundsPoints = [driverCoords];
-      if (pCoords) boundsPoints.push(pCoords);
-      if (dCoords) boundsPoints.push(dCoords);
+      if (!isTripStarted) {
+        if (pCoords) {
+          L.marker(pCoords, { icon: pickupPinIcon })
+            .bindPopup(`Recogida: ${getPickupText(targetRide)}`)
+            .addTo(routeLayerRef.current);
+          boundsPoints.push(driverCoords, pCoords);
+        }
 
-      if (
-        pickupLegData?.latLngs?.length &&
-        targetRide.status !== 'in_progress'
-      ) {
-        L.polyline(pickupLegData.latLngs, {
-          color: '#10b981',
-          weight: 4,
-          opacity: 0.85,
-          dashArray: '8, 8',
-          lineCap: 'round',
-        }).addTo(routeLayerRef.current);
-        boundsPoints.push(...pickupLegData.latLngs);
-      }
+        if (pickupLegData?.latLngs?.length) {
+          L.polyline(pickupLegData.latLngs, {
+            color: '#10b981',
+            weight: 9,
+            opacity: 0.22,
+            lineCap: 'round',
+          }).addTo(routeLayerRef.current);
 
-      if (tripLegData?.latLngs?.length) {
-        L.polyline(tripLegData.latLngs, {
-          color: '#38bdf8',
-          weight: 9,
-          opacity: 0.22,
-          lineCap: 'round',
-        }).addTo(routeLayerRef.current);
+          L.polyline(pickupLegData.latLngs, {
+            color: '#10b981',
+            weight: 4,
+            opacity: 0.95,
+            lineCap: 'round',
+          }).addTo(routeLayerRef.current);
+          boundsPoints.push(...pickupLegData.latLngs);
+        }
+      } else {
+        if (pCoords) {
+          L.marker(pCoords, { icon: pickupPinIcon })
+            .bindPopup(`Recogida: ${getPickupText(targetRide)}`)
+            .addTo(routeLayerRef.current);
+          boundsPoints.push(pCoords);
+        }
+        if (dCoords) {
+          L.marker(dCoords, { icon: dropoffPinIcon })
+            .bindPopup(`Destino: ${getDropoffText(targetRide)}`)
+            .addTo(routeLayerRef.current);
+          boundsPoints.push(dCoords);
+        }
 
-        L.polyline(tripLegData.latLngs, {
-          color: '#38bdf8',
-          weight: 4,
-          opacity: 0.95,
-          lineCap: 'round',
-        }).addTo(routeLayerRef.current);
-        boundsPoints.push(...tripLegData.latLngs);
+        if (tripLegData?.latLngs?.length) {
+          L.polyline(tripLegData.latLngs, {
+            color: '#38bdf8',
+            weight: 9,
+            opacity: 0.22,
+            lineCap: 'round',
+          }).addTo(routeLayerRef.current);
+
+          L.polyline(tripLegData.latLngs, {
+            color: '#38bdf8',
+            weight: 4,
+            opacity: 0.95,
+            lineCap: 'round',
+          }).addTo(routeLayerRef.current);
+          boundsPoints.push(...tripLegData.latLngs);
+        }
       }
 
       if (boundsPoints.length > 1) {
