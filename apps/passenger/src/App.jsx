@@ -278,6 +278,7 @@ export default function App() {
   const mapInstance = useRef(null);
   const layerGroup = useRef(null);
   const lastBoundsRef = useRef(null);
+  const lastFittedStageRef = useRef('');
   const pinAdjustModeRef = useRef(false);
   const processedSessionRef = useRef(false);
 
@@ -488,6 +489,8 @@ export default function App() {
       iconAnchor: [14, 14],
     });
 
+    let cancelled = false;
+
     const updateLiveOrQuoteRoute = async () => {
       const isLiveStage =
         trackedRide && (trackedRide.status === 'accepted' || trackedRide.status === 'in_progress');
@@ -520,6 +523,8 @@ export default function App() {
           const url = `https://router.project-osrm.org/route/v1/driving/${drvLng},${drvLat};${targetLng},${targetLat}?overview=full&geometries=geojson`;
           const res = await fetch(url);
           const json = await res.json();
+
+          if (cancelled) return;
 
           if (json.routes && json.routes.length > 0) {
             const route = json.routes[0];
@@ -568,7 +573,12 @@ export default function App() {
                 [dLat, dLng]
               ]);
               lastBoundsRef.current = bounds;
-              mapInstance.current.fitBounds(bounds, { padding: [38, 38] });
+
+              const stageKey = `${trackedRide.id}-${trackedRide.status}`;
+              if (lastFittedStageRef.current !== stageKey) {
+                lastFittedStageRef.current = stageKey;
+                mapInstance.current.fitBounds(bounds, { padding: [38, 38] });
+              }
             }
             return;
           }
@@ -577,7 +587,9 @@ export default function App() {
         }
       }
 
+      if (cancelled) return;
       setLiveLegStats(null);
+      lastFittedStageRef.current = '';
 
       const hasBothEndpoints =
         (hasPickupSelected || Boolean(pickupText.trim())) &&
@@ -606,6 +618,8 @@ export default function App() {
         const url = `https://router.project-osrm.org/route/v1/driving/${pickupCoords.lng},${pickupCoords.lat};${dropoffCoords.lng},${dropoffCoords.lat}?overview=full&geometries=geojson`;
         const res = await fetch(url);
         const json = await res.json();
+
+        if (cancelled) return;
 
         if (json.routes && json.routes.length > 0) {
           const route = json.routes[0];
@@ -656,6 +670,9 @@ export default function App() {
     };
 
     updateLiveOrQuoteRoute();
+    return () => {
+      cancelled = true;
+    };
   }, [
     pickupCoords,
     dropoffCoords,
