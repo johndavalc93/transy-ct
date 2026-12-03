@@ -452,13 +452,13 @@ export default function App() {
     if (!mapInstanceRef.current) {
       mapInstanceRef.current = L.map(mapContainerRef.current, {
         zoomControl: false,
+        attributionControl: false,
       }).setView(driverCoords, 14);
 
-      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        attribution: '&copy; OpenStreetMap contributors',
-        maxZoom: 19,
-        className: 'transy-stealth-map',
-      }).addTo(mapInstanceRef.current);
+      L.tileLayer(
+        'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',
+        { maxZoom: 16 }
+      ).addTo(mapInstanceRef.current);
 
       const pulseIcon = L.divIcon({
         className: '',
@@ -498,13 +498,27 @@ export default function App() {
       return;
     }
 
+    const pickupPinIcon = L.divIcon({
+      className: '',
+      html: '<div class="transy-pin-pickup"></div>',
+      iconSize: [16, 16],
+      iconAnchor: [8, 8],
+    });
+
+    const dropoffPinIcon = L.divIcon({
+      className: '',
+      html: '<div class="transy-pin-dropoff"></div>',
+      iconSize: [16, 16],
+      iconAnchor: [8, 8],
+    });
+
     if (pCoords) {
-      L.marker(pCoords)
+      L.marker(pCoords, { icon: pickupPinIcon })
         .bindPopup(`Recogida: ${getPickupText(targetRide)}`)
         .addTo(routeLayerRef.current);
     }
     if (dCoords) {
-      L.marker(dCoords)
+      L.marker(dCoords, { icon: dropoffPinIcon })
         .bindPopup(`Destino: ${getDropoffText(targetRide)}`)
         .addTo(routeLayerRef.current);
     }
@@ -520,13 +534,22 @@ export default function App() {
             const roadLatLngs = json.routes[0].geometry.coordinates.map(
               ([lng, lat]) => [lat, lng]
             );
+            L.polyline(roadLatLngs, {
+              color: '#38bdf8',
+              weight: 9,
+              opacity: 0.22,
+              lineCap: 'round',
+            }).addTo(routeLayerRef.current);
+
             const roadPolyline = L.polyline(roadLatLngs, {
               color: '#38bdf8',
               weight: 4,
+              opacity: 0.95,
+              lineCap: 'round',
             }).addTo(routeLayerRef.current);
 
             mapInstanceRef.current.fitBounds(roadPolyline.getBounds(), {
-              padding: [30, 30],
+              padding: [35, 35],
             });
             return;
           }
@@ -537,7 +560,7 @@ export default function App() {
           weight: 4,
         }).addTo(routeLayerRef.current);
         mapInstanceRef.current.fitBounds(fallbackLine.getBounds(), {
-          padding: [30, 30],
+          padding: [35, 35],
         });
       } else {
         const single = pCoords || dCoords;
