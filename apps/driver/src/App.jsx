@@ -23,7 +23,8 @@ import {
   LogIn,
   Settings,
   Eye,
-  EyeOff
+  EyeOff,
+  LocateFixed
 } from 'lucide-react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
@@ -318,6 +319,14 @@ export default function App() {
     const next = !isOnline;
     setIsOnline(next);
     localStorage.setItem('transy_driver_online', next ? '1' : '0');
+  };
+
+  const handleRecenterMap = () => {
+    if (!mapInstanceRef.current || !driverCoords) return;
+    mapInstanceRef.current.flyTo(driverCoords, 15, {
+      animate: true,
+      duration: 0.8
+    });
   };
 
   const fetchRides = async () => {
@@ -993,7 +1002,15 @@ export default function App() {
         )}
 
         <div className="rounded-2xl overflow-hidden border border-slate-800 h-56 relative bg-slate-950">
-          <div ref={mapContainerRef} className="w-full h-full" />
+          <div ref={mapContainerRef} className="w-full h-full z-0" />
+          <button
+            type="button"
+            onClick={handleRecenterMap}
+            title="Centrar en mi ubicación"
+            className="absolute bottom-3 right-3 z-[400] w-10 h-10 rounded-full bg-slate-900/90 hover:bg-slate-800 active:scale-95 text-sky-400 border border-slate-700/80 shadow-lg backdrop-blur flex items-center justify-center transition"
+          >
+            <LocateFixed className="w-5 h-5" />
+          </button>
         </div>
 
         <div className="flex items-center justify-between text-xs text-slate-400 px-1">
