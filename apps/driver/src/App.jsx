@@ -14,7 +14,9 @@ import {
   Clock,
   User,
   RefreshCw,
-  XCircle
+  XCircle,
+  CreditCard,
+  Banknote
 } from 'lucide-react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
@@ -155,6 +157,24 @@ export default function App() {
     return lat != null && lng != null ? [Number(lat), Number(lng)] : null;
   };
 
+  const renderPaymentBadge = (ride) => {
+    const isStripePaid = ride?.payment_method === 'stripe' && ride?.payment_status === 'paid';
+    if (isStripePaid) {
+      return (
+        <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
+          <CreditCard className="w-3 h-3" />
+          Pagado con Stripe
+        </span>
+      );
+    }
+    return (
+      <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30">
+        <Banknote className="w-3 h-3" />
+        Cobrar al abordar
+      </span>
+    );
+  };
+
   const buildNavUrl = (coords, addressText, provider = 'google') => {
     const target = coords ? `${coords[0]},${coords[1]}` : encodeURIComponent(addressText);
     if (provider === 'apple') {
@@ -280,7 +300,11 @@ export default function App() {
   }, [unlocked, activeRide, availableRides]);
 
   const updateStatus = async (id, status) => {
-    const { error } = await supabase.from('rides').update({ status }).eq('id', id);
+    const payload =
+      status === 'completed'
+        ? { status, payment_status: 'paid' }
+        : { status };
+    const { error } = await supabase.from('rides').update(payload).eq('id', id);
     if (error) {
       setDbError(error.message);
     } else {
@@ -405,9 +429,12 @@ export default function App() {
           <div className="bg-slate-900 border border-sky-500/40 rounded-2xl p-5 space-y-4">
             <div className="flex items-start justify-between gap-3">
               <div>
-                <span className="text-xs px-2.5 py-0.5 rounded-full bg-sky-500/15 text-sky-300 font-semibold uppercase">
-                  {activeRide.status}
-                </span>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="text-xs px-2.5 py-0.5 rounded-full bg-sky-500/15 text-sky-300 font-semibold uppercase">
+                    {activeRide.status}
+                  </span>
+                  {renderPaymentBadge(activeRide)}
+                </div>
                 <h2 className="text-lg font-bold text-white mt-2 flex items-center gap-2">
                   <User className="w-4 h-4 text-sky-400" />
                   {activeRide.passenger_name || activeRide.customer_name || 'Pasajero Transy'}
@@ -519,10 +546,13 @@ export default function App() {
               >
                 <div className="flex items-start justify-between gap-3">
                   <div>
-                    <span className="text-xs font-bold text-sky-400 uppercase">
-                      {ride.service_type || 'TRANSY'}
-                    </span>
-                    <h3 className="text-base font-bold text-white">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-xs font-bold text-sky-400 uppercase">
+                        {ride.service_type || 'TRANSY'}
+                      </span>
+                      {renderPaymentBadge(ride)}
+                    </div>
+                    <h3 className="text-base font-bold text-white mt-1">
                       {ride.passenger_name || ride.customer_name || 'Pasajero Transy'}
                     </h3>
                   </div>
