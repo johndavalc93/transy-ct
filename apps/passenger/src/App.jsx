@@ -1127,36 +1127,64 @@ export default function App() {
               </p>
             </div>
 
-            {hasAssignedDriver && (
-              <div className="bg-slate-950 border border-emerald-500/30 rounded-xl p-3.5 flex items-center gap-3.5">
-                {DRIVER_PROFILE.photoUrl ? (
-                  <img
-                    src={DRIVER_PROFILE.photoUrl}
-                    alt={DRIVER_PROFILE.name}
-                    className="w-14 h-14 rounded-full object-cover border-2 border-emerald-400 shrink-0"
-                  />
-                ) : (
-                  <div className="w-14 h-14 rounded-full bg-emerald-500/20 border-2 border-emerald-400 flex items-center justify-center text-emerald-300 font-black text-base shrink-0">
-                    {driverInitials}
-                  </div>
-                )}
+            {hasAssignedDriver && (() => {
+  const assignedPhoto = trackedRide?.driver_photo || DRIVER_PROFILE?.photoUrl || '';
+  const assignedName = trackedRide?.driver_name || DRIVER_PROFILE?.name || 'Conductor Transy';
+  const assignedVehicle = trackedRide?.driver_vehicle || DRIVER_PROFILE?.vehicle || 'Vehículo Transy';
+  const assignedPlate = trackedRide?.driver_plate || 'CT';
+  const rawPhone = String(trackedRide?.driver_phone || DRIVER_PHONE || '').replace(/\D/g, '');
+  const assignedPhone = rawPhone.length === 10 ? `1${rawPhone}` : rawPhone;
 
-                <div className="min-w-0 flex-1 space-y-1">
-                  <div className="text-[11px] uppercase tracking-wider font-bold text-emerald-400">
-                    {t.driverCardLabel}
-                  </div>
-                  <div className="text-sm font-bold text-white truncate">
-                    {DRIVER_PROFILE.name}
-                  </div>
-                  <div className="flex items-center gap-1.5 text-xs text-slate-300 truncate">
-                    <Car className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                    <span>
-                      <strong>{t.vehicleLabel}:</strong> {DRIVER_PROFILE.vehicle}
-                    </span>
-                  </div>
-                </div>
-              </div>
-            )}
+  return (
+    <div className="space-y-3 mt-3">
+      <div className="flex items-center gap-3 bg-slate-900/95 border border-emerald-500/35 rounded-2xl p-3.5 shadow-lg">
+        {assignedPhoto ? (
+          <img
+            src={assignedPhoto}
+            alt={assignedName}
+            className="w-12 h-12 rounded-full object-cover border-2 border-emerald-400 shrink-0"
+          />
+        ) : (
+          <div className="w-12 h-12 rounded-full bg-emerald-500/20 border border-emerald-400/40 flex items-center justify-center text-emerald-300 font-bold text-sm shrink-0">
+            {driverInitials || assignedName.slice(0, 2).toUpperCase()}
+          </div>
+        )}
+
+        <div className="min-w-0 flex-1">
+          <p className="text-[10px] uppercase tracking-wider text-emerald-400 font-bold">
+            {t?.assignedDriverLabel || 'Conductor asignado'}
+          </p>
+          <p className="text-sm font-bold text-white truncate">{assignedName}</p>
+          <p className="text-xs text-slate-300 truncate">
+            {assignedVehicle} •{' '}
+            <span className="font-bold text-amber-300 tracking-wide">{assignedPlate}</span>
+          </p>
+        </div>
+      </div>
+
+      {assignedPhone && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <a
+            href={`sms:${assignedPhone}&body=${encodeURIComponent(outboundMessage)}`}
+            className="bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold py-3 rounded-xl text-xs flex items-center justify-center gap-2 transition"
+          >
+            <MessageSquare className="w-4 h-4" />
+            {t?.smsBtn || 'SMS'}
+          </a>
+          <a
+            href={`https://wa.me/${assignedPhone}?text=${encodeURIComponent(outboundMessage)}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="bg-slate-800 hover:bg-slate-700 text-emerald-400 border border-emerald-500/30 font-bold py-3 rounded-xl text-xs flex items-center justify-center gap-2 transition"
+          >
+            <MessageCircle className="w-4 h-4" />
+            {t?.whatsappBtn || 'WhatsApp'}
+          </a>
+        </div>
+      )}
+    </div>
+  );
+})()}
 
             <div className="space-y-2 text-xs bg-slate-950 p-3.5 rounded-xl border border-slate-800">
               <div className="flex items-start gap-2">
