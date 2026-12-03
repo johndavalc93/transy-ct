@@ -257,6 +257,8 @@ export default function App() {
   const [dropoffText, setDropoffText] = useState('');
   const [pickupCoords, setPickupCoords] = useState({ lat: 41.3839, lng: -72.9026 });
   const [dropoffCoords, setDropoffCoords] = useState({ lat: 41.2638, lng: -72.8868 });
+  const [hasPickupSelected, setHasPickupSelected] = useState(false);
+  const [hasDropoffSelected, setHasDropoffSelected] = useState(false);
   const [pinAdjustMode, setPinAdjustMode] = useState(false);
 
   const [pickupSuggestions, setPickupSuggestions] = useState([]);
@@ -408,6 +410,7 @@ export default function App() {
 
   const applyPickupPinLocation = async (lat, lng, fillIfEmpty = false) => {
     setPickupCoords({ lat, lng });
+    setHasPickupSelected(true);
     if (!fillIfEmpty && pickupText.trim()) return;
 
     try {
@@ -428,7 +431,7 @@ export default function App() {
   useEffect(() => {
     if (!mapRef.current || mapInstance.current) return;
 
-    const map = L.map(mapRef.current, { zoomControl: false, attributionControl: false }).setView([pickupCoords.lat, pickupCoords.lng], 12);
+    const map = L.map(mapRef.current, { zoomControl: false, attributionControl: false }).setView([pickupCoords.lat, pickupCoords.lng], 13);
     L.tileLayer(
       'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',
       { maxZoom: 16 }
@@ -560,6 +563,28 @@ export default function App() {
 
       setLiveLegStats(null);
 
+      const hasBothEndpoints =
+        (hasPickupSelected || Boolean(pickupText.trim())) &&
+        (hasDropoffSelected || Boolean(dropoffText.trim()));
+
+      if (!hasBothEndpoints) {
+        if (mapInstance.current && layerGroup.current) {
+          layerGroup.current.clearLayers();
+          const currentMarker = L.marker([pickupCoords.lat, pickupCoords.lng], {
+            draggable: true,
+            icon: pickupPinIcon
+          }).addTo(layerGroup.current);
+
+          currentMarker.on('dragend', () => {
+            const pos = currentMarker.getLatLng();
+            applyPickupPinLocation(pos.lat, pos.lng, false);
+          });
+
+          mapInstance.current.setView([pickupCoords.lat, pickupCoords.lng], 13);
+        }
+        return;
+      }
+
       try {
         const url = `https://router.project-osrm.org/route/v1/driving/${pickupCoords.lng},${pickupCoords.lat};${dropoffCoords.lng},${dropoffCoords.lat}?overview=full&geometries=geojson`;
         const res = await fetch(url);
@@ -615,6 +640,10 @@ export default function App() {
   }, [
     pickupCoords,
     dropoffCoords,
+    pickupText,
+    dropoffText,
+    hasPickupSelected,
+    hasDropoffSelected,
     trackedRide?.id,
     trackedRide?.status,
     trackedRide?.driver_lat,
@@ -708,8 +737,13 @@ export default function App() {
             distanceApprox(pickupCoords.lat, pickupCoords.lng, parseFloat(b.lat), parseFloat(b.lon))
         );
         const coords = { lat: parseFloat(sorted[0].lat), lng: parseFloat(sorted[0].lon) };
-        if (type === 'pickup') setPickupCoords(coords);
-        else setDropoffCoords(coords);
+        if (type === 'pickup') {
+          setPickupCoords(coords);
+          setHasPickupSelected(true);
+        } else {
+          setDropoffCoords(coords);
+          setHasDropoffSelected(true);
+        }
         return coords;
       }
     }
@@ -717,8 +751,13 @@ export default function App() {
     const fallbackList = await queryPhotonFallback(`${clean}, CT`, clean);
     if (fallbackList.length > 0) {
       const coords = { lat: fallbackList[0].lat, lng: fallbackList[0].lng };
-      if (type === 'pickup') setPickupCoords(coords);
-      else setDropoffCoords(coords);
+      if (type === 'pickup') {
+        setPickupCoords(coords);
+        setHasPickupSelected(true);
+      } else {
+        setDropoffCoords(coords);
+        setHasDropoffSelected(true);
+      }
       return coords;
     }
 
@@ -759,8 +798,13 @@ export default function App() {
   };
 
   const searchAddress = (query, type) => {
-    if (type === 'pickup') setPickupText(query);
-    else setDropoffText(query);
+    if (type === 'pickup') {
+      setPickupText(query);
+      if (!query.trim()) setHasPickupSelected(false);
+    } else {
+      setDropoffText(query);
+      if (!query.trim()) setHasDropoffSelected(false);
+    }
 
     if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
 
@@ -814,6 +858,7 @@ export default function App() {
         const lat = pos.coords.latitude;
         const lng = pos.coords.longitude;
         setPickupCoords({ lat, lng });
+        setHasPickupSelected(true);
         setPickupSuggestions([]);
         try {
           const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}`);
@@ -1352,6 +1397,7 @@ export default function App() {
                     type="button"
                     onClick={() => {
                       setPickupText('');
+                      setHasPickupSelected(false);
                       setPickupSuggestions([]);
                     }}
                     className="text-slate-400 hover:text-white ml-1"
@@ -1373,6 +1419,7 @@ export default function App() {
                       onClick={() => {
                         setPickupText(item.label);
                         setPickupCoords({ lat: item.lat, lng: item.lng });
+                        setHasPickupSelected(true);
                         setPickupSuggestions([]);
                       }}
                       className="w-full text-left px-3 py-2.5 hover:bg-slate-800 border-b border-slate-800/70 last:border-0 flex items-start gap-2.5"
@@ -1410,6 +1457,7 @@ export default function App() {
                     type="button"
                     onClick={() => {
                       setDropoffText('');
+                      setHasDropoffSelected(false);
                       setDropoffSuggestions([]);
                     }}
                     className="text-slate-400 hover:text-white ml-1"
@@ -1431,6 +1479,7 @@ export default function App() {
                       onClick={() => {
                         setDropoffText(item.label);
                         setDropoffCoords({ lat: item.lat, lng: item.lng });
+                        setHasDropoffSelected(true);
                         setDropoffSuggestions([]);
                       }}
                       className="w-full text-left px-3 py-2.5 hover:bg-slate-800 border-b border-slate-800/70 last:border-0 flex items-start gap-2.5"
