@@ -508,6 +508,23 @@ export default function App() {
     : [];
 
   useEffect(() => {
+    if (!session?.user || !activeRide?.id) return;
+    const [lat, lng] = driverCoords || [];
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+
+    supabase
+      .from('rides')
+      .update({
+        driver_lat: lat,
+        driver_lng: lng
+      })
+      .eq('id', activeRide.id)
+      .then(({ error }) => {
+        if (error) console.error('Error enviando GPS del conductor:', error.message);
+      });
+  }, [session?.user?.id, activeRide?.id, driverCoords?.[0], driverCoords?.[1]]);
+
+  useEffect(() => {
     if (!session?.user || !mapContainerRef.current) return;
 
     if (!mapInstanceRef.current) {
@@ -663,6 +680,10 @@ export default function App() {
       payload.driver_plate = driverProfile?.plate || 'CT';
       payload.driver_photo = driverProfile?.photo_url || '';
       payload.driver_phone = driverProfile?.phone || '';
+      if (Array.isArray(driverCoords) && driverCoords.length === 2) {
+        payload.driver_lat = driverCoords[0];
+        payload.driver_lng = driverCoords[1];
+      }
     }
     if (status === 'completed') {
       payload.payment_status = 'paid';
