@@ -246,10 +246,10 @@ const TRANSLATIONS = {
       { id: 'TRANSY VIP', name: 'TRANSY VIP', desc: 'Executive / Airports', base: 14.0, perMile: 3.1, perMin: 0.45, eta: '8 min' }
     ],
     statuses: {
-      pending: { title: 'Buscando conductor disponible...', badge: 'Buscando conductor', color: 'text-amber-400 bg-amber-500/20' },
-      accepted: { title: '¡Conductor asignado! En camino a recogerte', badge: 'Conductor asignado', color: 'text-emerald-400 bg-emerald-500/20' },
-      in_progress: { title: 'Viaje en curso hacia tu destino', badge: 'En ruta', color: 'text-sky-400 bg-sky-500/20' },
-      completed: { title: 'Viaje finalizado. ¡Gracias por viajar con Transy!', badge: 'Completado', color: 'text-slate-300 bg-slate-700' }
+      pending: { title: 'Looking for an available driver...', badge: 'Searching driver', color: 'text-amber-400 bg-amber-500/20' },
+      accepted: { title: 'Driver assigned! On the way to pick you up', badge: 'Driver assigned', color: 'text-emerald-400 bg-emerald-500/20' },
+      in_progress: { title: 'Ride in progress to your destination', badge: 'In Transit', color: 'text-sky-400 bg-sky-500/20' },
+      completed: { title: 'Ride completed. Thank you for riding with Transy!', badge: 'Completed', color: 'text-slate-300 bg-slate-700' }
     }
   }
 };
@@ -510,7 +510,6 @@ export default function App() {
   const [searchingField, setSearchingField] = useState(null);
   const searchTimerRef = useRef(null);
 
-  // Sin millas/minutos/tarifas hasta tener nombre, origen y destino con ruta calculada
   const [routeStats, setRouteStats] = useState(null);
   const [calculatingQuote, setCalculatingQuote] = useState(false);
   const [liveLegStats, setLiveLegStats] = useState(null);
@@ -579,6 +578,20 @@ export default function App() {
       supabase.removeChannel(channel);
     };
   }, [session?.user?.id]);
+
+  // Refresco suave mientras hay un viaje activo para actualizar GPS y ETA en vivo sin demoras
+  useEffect(() => {
+    if (!session?.user || !currentRideId) return;
+    const isActive =
+      trackedRide?.status === 'accepted' || trackedRide?.status === 'in_progress' || trackedRide?.status === 'pending';
+    if (!isActive) return;
+
+    const interval = setInterval(() => {
+      fetchRides();
+    }, 3000);
+
+    return () => clearInterval(interval);
+  }, [session?.user?.id, currentRideId, trackedRide?.status]);
 
   // Verificar retorno desde Stripe Checkout (Tarjeta / Apple Pay)
   useEffect(() => {
