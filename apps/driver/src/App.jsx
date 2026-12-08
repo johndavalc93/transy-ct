@@ -52,6 +52,155 @@ const COUNTRY_CODES = [
   { code: '34', label: '🇪🇸 +34 (ESP)' }
 ];
 
+const DRIVER_TEXT = {
+  es: {
+    loadingAuth: 'Cargando cuenta de conductor...',
+    portalTitle: 'TRANSY DRIVER',
+    portalSubtitle: 'Portal exclusivo de conductores socios',
+    loginTab: 'Iniciar Sesión',
+    signupTab: 'Crear Cuenta',
+    fullName: 'Nombre completo',
+    fullNamePlaceholder: 'Ej. Carlos Mendoza',
+    vehicleLabel: 'Vehículo (Color/Marca)',
+    vehiclePlaceholder: 'White Mazda 3',
+    plateLabel: 'Placa',
+    platePlaceholder: 'BT94756',
+    phoneSmsLabel: 'Celular para SMS / WhatsApp',
+    identifierLabel: 'Correo electrónico o Número de celular',
+    identifierPlaceholder: 'tu@correo.com o 2035550199',
+    passwordLabel: 'Contraseña',
+    passwordPlaceholder: 'Mínimo 6 caracteres',
+    confirmPasswordLabel: 'Confirmar contraseña',
+    confirmPasswordPlaceholder: 'Repite tu contraseña',
+    passwordsMismatch: 'Las contraseñas no coinciden.',
+    passwordTooShort: 'La contraseña debe tener al menos 6 caracteres.',
+    completeDriverFields: 'Completa tu nombre, vehículo y placa.',
+    authFailed: 'No se pudo iniciar sesión.',
+    processing: 'Procesando...',
+    loginBtn: 'Entrar a mi Cuenta',
+    signupBtn: 'Registrar Conductor',
+    defaultDriver: 'Conductor Transy',
+    defaultVehicle: 'Vehículo Transy',
+    defaultPassenger: 'Pasajero Transy',
+    gpsSearching: 'Buscando GPS...',
+    gpsLive: 'GPS en vivo activo',
+    gpsApprox: 'GPS aproximado',
+    changePhotoTitle: 'Cambiar foto de perfil',
+    editProfileTitle: 'Editar mi perfil y vehículo',
+    refreshRidesTitle: 'Actualizar viajes',
+    online: 'EN LÍNEA',
+    offline: 'OFFLINE',
+    logoutTitle: 'Cerrar sesión',
+    myProfileTitle: 'Mi Perfil de Conductor',
+    touchPhotoHint: 'Toca tu foto arriba para cambiarla',
+    uploadingPhoto: 'Subiendo foto...',
+    uploadPhotoErrorPrefix: 'Error subiendo foto: ',
+    cancel: 'Cancelar',
+    saveChanges: 'Guardar Cambios',
+    recenterTitle: 'Centrar en mi ubicación',
+    activeTripHeader: 'TU VIAJE EN CURSO',
+    availableRidesHeader: (count) => `SOLICITUDES DISPONIBLES (${count})`,
+    completedCountLabel: 'Tus completados',
+    netEarningsLabel: 'Ganancia neta',
+    yourEarnings: 'Tu ganancia',
+    paidStripe: 'Pagado con Stripe',
+    collectOnPickup: (amount) => `Cobrar $${amount} al abordar`,
+    toPickupLive: 'Hasta recogida (en vivo)',
+    pickupDone: 'Recogida completada',
+    passengerOnBoard: 'Pasajero a bordo',
+    calculating: 'Calculando...',
+    pickupToDropoff: 'Recogida → Destino',
+    navStep1: '1. Navegar hasta el cliente (Recogida)',
+    navStep2: '2. Navegar hasta el destino del viaje',
+    startTripBtn: 'Pasajero a bordo (Iniciar Viaje)',
+    completeTripBtn: 'Completar Viaje',
+    cancelRideBtn: 'Cancelar',
+    waitingRides: 'Esperando nuevas solicitudes de viaje...',
+    offlineNotice: 'Estás desconectado. Activa EN LÍNEA para recibir viajes.',
+    toPickupShort: 'Hasta recogida',
+    totalTripShort: 'Viaje total',
+    acceptRideBtn: 'Aceptar Viaje',
+    originFallback: 'Origen no especificado',
+    dropoffFallback: 'Destino no especificado',
+    myLivePosPopup: 'Tu posición en vivo',
+    pickupPopupPrefix: 'Recogida: ',
+    dropoffPopupPrefix: 'Destino: '
+  },
+  en: {
+    loadingAuth: 'Loading driver account...',
+    portalTitle: 'TRANSY DRIVER',
+    portalSubtitle: 'Partner driver portal',
+    loginTab: 'Sign In',
+    signupTab: 'Create Account',
+    fullName: 'Full name',
+    fullNamePlaceholder: 'e.g. Carlos Mendoza',
+    vehicleLabel: 'Vehicle (Color/Make)',
+    vehiclePlaceholder: 'White Mazda 3',
+    plateLabel: 'License plate',
+    platePlaceholder: 'BT94756',
+    phoneSmsLabel: 'Phone for SMS / WhatsApp',
+    identifierLabel: 'Email or Phone number',
+    identifierPlaceholder: 'you@email.com or 2035550199',
+    passwordLabel: 'Password',
+    passwordPlaceholder: 'At least 6 characters',
+    confirmPasswordLabel: 'Confirm password',
+    confirmPasswordPlaceholder: 'Repeat your password',
+    passwordsMismatch: 'Passwords do not match.',
+    passwordTooShort: 'Password must be at least 6 characters.',
+    completeDriverFields: 'Complete your name, vehicle, and plate.',
+    authFailed: 'Could not sign in.',
+    processing: 'Processing...',
+    loginBtn: 'Sign In',
+    signupBtn: 'Register Driver',
+    defaultDriver: 'Transy Driver',
+    defaultVehicle: 'Transy Vehicle',
+    defaultPassenger: 'Transy Passenger',
+    gpsSearching: 'Locating GPS...',
+    gpsLive: 'Live GPS active',
+    gpsApprox: 'Approximate GPS',
+    changePhotoTitle: 'Change profile photo',
+    editProfileTitle: 'Edit profile & vehicle',
+    refreshRidesTitle: 'Refresh rides',
+    online: 'ONLINE',
+    offline: 'OFFLINE',
+    logoutTitle: 'Sign out',
+    myProfileTitle: 'Driver Profile',
+    touchPhotoHint: 'Tap your photo above to update it',
+    uploadingPhoto: 'Uploading photo...',
+    uploadPhotoErrorPrefix: 'Photo upload error: ',
+    cancel: 'Cancel',
+    saveChanges: 'Save Changes',
+    recenterTitle: 'Center on my location',
+    activeTripHeader: 'ACTIVE TRIP',
+    availableRidesHeader: (count) => `AVAILABLE REQUESTS (${count})`,
+    completedCountLabel: 'Completed',
+    netEarningsLabel: 'Net earnings',
+    yourEarnings: 'Your earnings',
+    paidStripe: 'Paid via Stripe',
+    collectOnPickup: (amount) => `Collect $${amount} at pickup`,
+    toPickupLive: 'To pickup (live)',
+    pickupDone: 'Pickup completed',
+    passengerOnBoard: 'Passenger on board',
+    calculating: 'Calculating...',
+    pickupToDropoff: 'Pickup → Dropoff',
+    navStep1: '1. Navigate to rider (Pickup)',
+    navStep2: '2. Navigate to trip destination',
+    startTripBtn: 'Passenger on board (Start Trip)',
+    completeTripBtn: 'Complete Trip',
+    cancelRideBtn: 'Cancel',
+    waitingRides: 'Waiting for new ride requests...',
+    offlineNotice: 'You are offline. Switch to ONLINE to receive rides.',
+    toPickupShort: 'To pickup',
+    totalTripShort: 'Total trip',
+    acceptRideBtn: 'Accept Ride',
+    originFallback: 'Pickup not specified',
+    dropoffFallback: 'Dropoff not specified',
+    myLivePosPopup: 'Your live location',
+    pickupPopupPrefix: 'Pickup: ',
+    dropoffPopupPrefix: 'Dropoff: '
+  }
+};
+
 const calcDriverEarnings = (ride) => {
   const gross = Number(ride?.fare ?? ride?.price ?? 0) || 0;
   return +(gross * DRIVER_SHARE).toFixed(2);
@@ -112,6 +261,19 @@ const fetchOsrmLeg = async (fromCoords, toCoords) => {
 };
 
 export default function App() {
+  const [lang, setLang] = useState(() => {
+    const saved = localStorage.getItem('transy_driver_lang');
+    if (saved === 'en' || saved === 'es') return saved;
+    return navigator.language?.toLowerCase().startsWith('es') ? 'es' : 'en';
+  });
+
+  const t = DRIVER_TEXT[lang];
+
+  const changeLang = (nextLang) => {
+    setLang(nextLang);
+    localStorage.setItem('transy_driver_lang', nextLang);
+  };
+
   const [session, setSession] = useState(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [authMode, setAuthMode] = useState('login'); // 'login' | 'signup'
@@ -141,11 +303,11 @@ export default function App() {
   const [rides, setRides] = useState([]);
   const [loading, setLoading] = useState(false);
   const [dbError, setDbError] = useState(null);
-  const [gpsStatus, setGpsStatus] = useState('Buscando GPS...');
+  const [gpsStatus, setGpsStatus] = useState(() => DRIVER_TEXT.es.gpsSearching);
   const [driverCoords, setDriverCoords] = useState([41.3839, -72.9026]);
   const [tripMetrics, setTripMetrics] = useState({
-    pickupLeg: null, // { miles, minutes } desde conductor hasta recogida
-    tripLeg: null,   // { miles, minutes } desde recogida hasta destino
+    pickupLeg: null,
+    tripLeg: null,
   });
 
   const mapContainerRef = useRef(null);
@@ -204,10 +366,10 @@ export default function App() {
     } else {
       const fallbackProfile = {
         id: userId,
-        full_name: userMeta.full_name || 'Conductor Transy',
+        full_name: userMeta.full_name || t.defaultDriver,
         phone: userMeta.phone || '',
         email: userMeta.email || '',
-        vehicle: userMeta.vehicle || 'Vehículo Transy',
+        vehicle: userMeta.vehicle || t.defaultVehicle,
         plate: userMeta.plate || 'CT',
         photo_url: ''
       };
@@ -238,13 +400,13 @@ export default function App() {
         if (error) throw error;
       } else {
         if (!regName.trim() || !regVehicle.trim() || !regPlate.trim()) {
-          throw new Error('Completa tu nombre, vehículo y placa.');
+          throw new Error(t.completeDriverFields);
         }
         if (password.length < 6) {
-          throw new Error('La contraseña debe tener al menos 6 caracteres.');
+          throw new Error(t.passwordTooShort);
         }
         if (password !== confirmPassword) {
-          throw new Error('Las contraseñas no coinciden. Revísalas e intenta nuevamente.');
+          throw new Error(t.passwordsMismatch);
         }
 
         const rawPhone = regPhone || (!identifier.includes('@') ? identifier : '');
@@ -278,7 +440,7 @@ export default function App() {
         }
       }
     } catch (err) {
-      setAuthError(err.message || 'No se pudo iniciar sesión.');
+      setAuthError(err.message || t.authFailed);
     } finally {
       setSubmittingAuth(false);
     }
@@ -322,7 +484,7 @@ export default function App() {
       if (updateErr) throw updateErr;
       setDriverProfile(updated);
     } catch (err) {
-      setDbError('Error subiendo foto: ' + err.message);
+      setDbError(t.uploadPhotoErrorPrefix + err.message);
     } finally {
       setUploadingPhoto(false);
     }
@@ -411,16 +573,16 @@ export default function App() {
       (pos) => {
         const coords = [pos.coords.latitude, pos.coords.longitude];
         setDriverCoords(coords);
-        setGpsStatus('GPS en vivo activo');
+        setGpsStatus(t.gpsLive);
       },
       () => {
-        setGpsStatus('GPS aproximado');
+        setGpsStatus(t.gpsApprox);
       },
       { enableHighAccuracy: true, maximumAge: 5000, timeout: 10000 }
     );
 
     return () => navigator.geolocation.clearWatch(watchId);
-  }, [session?.user?.id]);
+  }, [session?.user?.id, lang]);
 
   const getPickupText = (r) =>
     r?.pickup_address ||
@@ -428,7 +590,7 @@ export default function App() {
     r?.pickup_location ||
     r?.pickup ||
     r?.origin ||
-    'Origen no especificado';
+    t.originFallback;
 
   const getDropoffText = (r) =>
     r?.dropoff_address ||
@@ -436,7 +598,7 @@ export default function App() {
     r?.dropoff_location ||
     r?.dropoff ||
     r?.destination ||
-    'Destino no especificado';
+    t.dropoffFallback;
 
   const getPickupCoords = (r) => {
     const lat = r?.pickup_lat ?? r?.origin_lat ?? r?.from_lat;
@@ -468,14 +630,14 @@ export default function App() {
       return (
         <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
           <CreditCard className="w-3 h-3" />
-          Pagado con Stripe
+          {t.paidStripe}
         </span>
       );
     }
     return (
       <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30">
         <Banknote className="w-3 h-3" />
-        Cobrar ${Number(ride?.fare ?? ride?.price ?? 0).toFixed(2)} al abordar
+        {t.collectOnPickup(Number(ride?.fare ?? ride?.price ?? 0).toFixed(2))}
       </span>
     );
   };
@@ -554,7 +716,7 @@ export default function App() {
       });
 
       driverMarkerRef.current = L.marker(driverCoords, { icon: pulseIcon })
-        .bindPopup('Tu posición en vivo')
+        .bindPopup(t.myLivePosPopup)
         .addTo(mapInstanceRef.current);
 
       routeLayerRef.current = L.layerGroup().addTo(mapInstanceRef.current);
@@ -626,7 +788,7 @@ export default function App() {
       if (!isTripStarted) {
         if (targetPickupCoords) {
           L.marker(targetPickupCoords, { icon: pickupPinIcon })
-            .bindPopup(`Recogida: ${targetPickupLabel}`)
+            .bindPopup(`${t.pickupPopupPrefix}${targetPickupLabel}`)
             .addTo(routeLayerRef.current);
           boundsPoints.push(driverCoords, targetPickupCoords);
         }
@@ -650,13 +812,13 @@ export default function App() {
       } else {
         if (targetPickupCoords) {
           L.marker(targetPickupCoords, { icon: pickupPinIcon })
-            .bindPopup(`Recogida: ${targetPickupLabel}`)
+            .bindPopup(`${t.pickupPopupPrefix}${targetPickupLabel}`)
             .addTo(routeLayerRef.current);
           boundsPoints.push(targetPickupCoords);
         }
         if (targetDropoffCoords) {
           L.marker(targetDropoffCoords, { icon: dropoffPinIcon })
-            .bindPopup(`Destino: ${targetDropoffLabel}`)
+            .bindPopup(`${t.dropoffPopupPrefix}${targetDropoffLabel}`)
             .addTo(routeLayerRef.current);
           boundsPoints.push(targetDropoffCoords);
         }
@@ -712,8 +874,8 @@ export default function App() {
     const payload = { status };
     if (status === 'accepted' && session?.user) {
       payload.driver_id = session.user.id;
-      payload.driver_name = driverProfile?.full_name || 'Conductor Transy';
-      payload.driver_vehicle = driverProfile?.vehicle || 'Vehículo Transy';
+      payload.driver_name = driverProfile?.full_name || t.defaultDriver;
+      payload.driver_vehicle = driverProfile?.vehicle || t.defaultVehicle;
       payload.driver_plate = driverProfile?.plate || 'CT';
       payload.driver_photo = driverProfile?.photo_url || '';
       payload.driver_phone = driverProfile?.phone || '';
@@ -734,10 +896,33 @@ export default function App() {
     }
   };
 
+  const renderLangSwitch = () => (
+    <div className="flex bg-slate-950 p-0.5 rounded-lg border border-slate-800 text-[11px] font-bold shrink-0">
+      <button
+        type="button"
+        onClick={() => changeLang('en')}
+        className={`px-2 py-1 rounded-md transition ${
+          lang === 'en' ? 'bg-slate-700 text-white' : 'text-slate-400 hover:text-white'
+        }`}
+      >
+        EN
+      </button>
+      <button
+        type="button"
+        onClick={() => changeLang('es')}
+        className={`px-2 py-1 rounded-md transition ${
+          lang === 'es' ? 'bg-slate-700 text-white' : 'text-slate-400 hover:text-white'
+        }`}
+      >
+        ES
+      </button>
+    </div>
+  );
+
   if (authLoading) {
     return (
       <div className="min-h-screen bg-slate-950 flex items-center justify-center text-slate-400 text-sm">
-        Cargando cuenta de conductor...
+        {t.loadingAuth}
       </div>
     );
   }
@@ -751,14 +936,17 @@ export default function App() {
     return (
       <div className="min-h-screen bg-slate-950 flex items-center justify-center p-4">
         <div className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-2xl space-y-5">
-          <div className="flex items-center gap-3">
-            <div className="w-11 h-11 rounded-xl bg-sky-500/15 border border-sky-500/30 flex items-center justify-center text-sky-400">
-              <Lock className="w-5 h-5" />
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-3">
+              <div className="w-11 h-11 rounded-xl bg-sky-500/15 border border-sky-500/30 flex items-center justify-center text-sky-400">
+                <Lock className="w-5 h-5" />
+              </div>
+              <div>
+                <h1 className="text-lg font-bold tracking-wide text-white">{t.portalTitle}</h1>
+                <p className="text-xs text-slate-400">{t.portalSubtitle}</p>
+              </div>
             </div>
-            <div>
-              <h1 className="text-lg font-bold tracking-wide text-white">TRANSY DRIVER</h1>
-              <p className="text-xs text-slate-400">Portal exclusivo de conductores socios</p>
-            </div>
+            {renderLangSwitch()}
           </div>
 
           <div className="grid grid-cols-2 gap-2 bg-slate-950 p-1 rounded-xl border border-slate-800">
@@ -776,7 +964,7 @@ export default function App() {
               }`}
             >
               <LogIn className="w-3.5 h-3.5" />
-              Iniciar Sesión
+              {t.loginTab}
             </button>
             <button
               type="button"
@@ -791,7 +979,7 @@ export default function App() {
               }`}
             >
               <UserPlus className="w-3.5 h-3.5" />
-              Crear Cuenta
+              {t.signupTab}
             </button>
           </div>
 
@@ -799,46 +987,44 @@ export default function App() {
             {authMode === 'signup' && (
               <>
                 <div>
-                  <label className="block text-xs text-slate-400 mb-1">Nombre completo</label>
+                  <label className="block text-xs text-slate-400 mb-1">{t.fullName}</label>
                   <input
                     type="text"
                     required
                     value={regName}
                     onChange={(e) => setRegName(e.target.value)}
-                    placeholder="Ej. Carlos Mendoza"
+                    placeholder={t.fullNamePlaceholder}
                     className="w-full bg-slate-950 border border-slate-800 focus:border-sky-500 rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
                   />
                 </div>
 
                 <div className="grid grid-cols-2 gap-2.5">
                   <div>
-                    <label className="block text-xs text-slate-400 mb-1">Vehículo (Color/Marca)</label>
+                    <label className="block text-xs text-slate-400 mb-1">{t.vehicleLabel}</label>
                     <input
                       type="text"
                       required
                       value={regVehicle}
                       onChange={(e) => setRegVehicle(e.target.value)}
-                      placeholder="White Mazda 3"
+                      placeholder={t.vehiclePlaceholder}
                       className="w-full bg-slate-950 border border-slate-800 focus:border-sky-500 rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs text-slate-400 mb-1">Placa</label>
+                    <label className="block text-xs text-slate-400 mb-1">{t.plateLabel}</label>
                     <input
                       type="text"
                       required
                       value={regPlate}
                       onChange={(e) => setRegPlate(e.target.value)}
-                      placeholder="BT94756"
+                      placeholder={t.platePlaceholder}
                       className="w-full bg-slate-950 border border-slate-800 focus:border-sky-500 rounded-xl px-3.5 py-2.5 text-sm text-white uppercase outline-none"
                     />
                   </div>
                 </div>
 
                 <div>
-                  <label className="block text-xs text-slate-400 mb-1">
-                    Celular para SMS / WhatsApp
-                  </label>
+                  <label className="block text-xs text-slate-400 mb-1">{t.phoneSmsLabel}</label>
                   <div className="flex gap-2">
                     <select
                       value={regCountry}
@@ -865,21 +1051,19 @@ export default function App() {
             )}
 
             <div>
-              <label className="block text-xs text-slate-400 mb-1">
-                Correo electrónico o Número de celular
-              </label>
+              <label className="block text-xs text-slate-400 mb-1">{t.identifierLabel}</label>
               <input
                 type="text"
                 required
                 value={identifier}
                 onChange={(e) => setIdentifier(e.target.value)}
-                placeholder="tu@correo.com o 2035550199"
+                placeholder={t.identifierPlaceholder}
                 className="w-full bg-slate-950 border border-slate-800 focus:border-sky-500 rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
               />
             </div>
 
             <div>
-              <label className="block text-xs text-slate-400 mb-1">Contraseña</label>
+              <label className="block text-xs text-slate-400 mb-1">{t.passwordLabel}</label>
               <div className="relative">
                 <input
                   type={showPassword ? 'text' : 'password'}
@@ -887,14 +1071,13 @@ export default function App() {
                   minLength={6}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Mínimo 6 caracteres"
+                  placeholder={t.passwordPlaceholder}
                   className="w-full bg-slate-950 border border-slate-800 focus:border-sky-500 rounded-xl pl-3.5 pr-11 py-2.5 text-sm text-white outline-none"
                 />
                 <button
                   type="button"
                   onClick={() => setShowPassword(!showPassword)}
                   className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-200 transition"
-                  title={showPassword ? 'Ocultar contraseña' : 'Ver contraseña'}
                 >
                   {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
@@ -903,7 +1086,7 @@ export default function App() {
 
             {authMode === 'signup' && (
               <div>
-                <label className="block text-xs text-slate-400 mb-1">Confirmar contraseña</label>
+                <label className="block text-xs text-slate-400 mb-1">{t.confirmPasswordLabel}</label>
                 <div className="relative">
                   <input
                     type={showConfirmPassword ? 'text' : 'password'}
@@ -911,7 +1094,7 @@ export default function App() {
                     minLength={6}
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)}
-                    placeholder="Repite tu contraseña"
+                    placeholder={t.confirmPasswordPlaceholder}
                     className={`w-full bg-slate-950 border rounded-xl pl-3.5 pr-11 py-2.5 text-sm text-white outline-none ${
                       passwordsMismatch
                         ? 'border-rose-500 focus:border-rose-500'
@@ -922,7 +1105,6 @@ export default function App() {
                     type="button"
                     onClick={() => setShowConfirmPassword(!showConfirmPassword)}
                     className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-200 transition"
-                    title={showConfirmPassword ? 'Ocultar contraseña' : 'Ver contraseña'}
                   >
                     {showConfirmPassword ? (
                       <EyeOff className="w-4 h-4" />
@@ -932,9 +1114,7 @@ export default function App() {
                   </button>
                 </div>
                 {passwordsMismatch && (
-                  <p className="text-[11px] text-rose-400 mt-1">
-                    Las contraseñas no coinciden.
-                  </p>
+                  <p className="text-[11px] text-rose-400 mt-1">{t.passwordsMismatch}</p>
                 )}
               </div>
             )}
@@ -951,10 +1131,10 @@ export default function App() {
               className="w-full bg-sky-500 hover:bg-sky-400 disabled:opacity-50 text-slate-950 font-bold py-3 rounded-xl transition"
             >
               {submittingAuth
-                ? 'Procesando...'
+                ? t.processing
                 : authMode === 'login'
-                ? 'Entrar a mi Cuenta'
-                : 'Registrar Conductor'}
+                ? t.loginBtn
+                : t.signupBtn}
             </button>
           </form>
         </div>
@@ -981,9 +1161,9 @@ export default function App() {
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col">
       <header className="border-b border-slate-800 bg-slate-900/90 backdrop-blur sticky top-0 z-20">
-        <div className="max-w-3xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
+        <div className="max-w-3xl mx-auto px-4 py-3 flex items-center justify-between gap-2.5">
           <div className="flex items-center gap-3 min-w-0">
-            <label className="relative cursor-pointer shrink-0 group" title="Cambiar foto de perfil">
+            <label className="relative cursor-pointer shrink-0 group" title={t.changePhotoTitle}>
               {driverProfile?.photo_url ? (
                 <img
                   src={driverProfile.photo_url}
@@ -1009,7 +1189,7 @@ export default function App() {
 
             <div className="min-w-0">
               <h1 className="font-bold text-white text-sm tracking-wide truncate">
-                {driverProfile?.full_name || 'Conductor Transy'}
+                {driverProfile?.full_name || t.defaultDriver}
               </h1>
               <p className="text-xs text-sky-400 truncate">
                 ● {gpsStatus} • {driverProfile?.vehicle} ({driverProfile?.plate})
@@ -1018,38 +1198,40 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
+            {renderLangSwitch()}
+
             <button
               onClick={() => setEditingProfile(!editingProfile)}
-              className="p-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 transition"
-              title="Editar mi perfil y vehículo"
+              className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 transition"
+              title={t.editProfileTitle}
             >
               <Settings className="w-4 h-4" />
             </button>
 
             <button
               onClick={fetchRides}
-              className="p-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 transition"
-              title="Actualizar viajes"
+              className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 transition"
+              title={t.refreshRidesTitle}
             >
               <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
             </button>
 
             <button
               onClick={toggleOnline}
-              className={`px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition ${
+              className={`px-2.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition ${
                 isOnline
                   ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
                   : 'bg-slate-800 text-slate-400 border border-slate-700'
               }`}
             >
               <Power className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">{isOnline ? 'EN LÍNEA' : 'OFFLINE'}</span>
+              <span className="hidden sm:inline">{isOnline ? t.online : t.offline}</span>
             </button>
 
             <button
               onClick={handleLogout}
-              className="p-2.5 rounded-xl bg-slate-800 hover:bg-rose-950 text-slate-300 hover:text-rose-300 transition"
-              title="Cerrar sesión"
+              className="p-2 rounded-xl bg-slate-800 hover:bg-rose-950 text-slate-300 hover:text-rose-300 transition"
+              title={t.logoutTitle}
             >
               <LogOut className="w-4 h-4" />
             </button>
@@ -1064,9 +1246,9 @@ export default function App() {
             className="bg-slate-900 border border-sky-500/40 rounded-2xl p-4 space-y-3"
           >
             <div className="flex items-center justify-between">
-              <h2 className="text-sm font-bold text-white">Mi Perfil de Conductor</h2>
+              <h2 className="text-sm font-bold text-white">{t.myProfileTitle}</h2>
               <span className="text-xs text-sky-400">
-                {uploadingPhoto ? 'Subiendo foto...' : 'Toca tu foto arriba para cambiarla'}
+                {uploadingPhoto ? t.uploadingPhoto : t.touchPhotoHint}
               </span>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1074,7 +1256,7 @@ export default function App() {
                 type="text"
                 value={driverProfile.full_name || ''}
                 onChange={(e) => setDriverProfile({ ...driverProfile, full_name: e.target.value })}
-                placeholder="Nombre completo"
+                placeholder={t.fullName}
                 className="bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white"
               />
               <div className="flex gap-1.5">
@@ -1101,14 +1283,14 @@ export default function App() {
                 type="text"
                 value={driverProfile.vehicle || ''}
                 onChange={(e) => setDriverProfile({ ...driverProfile, vehicle: e.target.value })}
-                placeholder="Vehículo (Ej. White Mazda 3)"
+                placeholder={t.vehiclePlaceholder}
                 className="bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white"
               />
               <input
                 type="text"
                 value={driverProfile.plate || ''}
                 onChange={(e) => setDriverProfile({ ...driverProfile, plate: e.target.value })}
-                placeholder="Placa"
+                placeholder={t.plateLabel}
                 className="bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white uppercase"
               />
             </div>
@@ -1118,13 +1300,13 @@ export default function App() {
                 onClick={() => setEditingProfile(false)}
                 className="px-3 py-1.5 rounded-lg bg-slate-800 text-xs text-slate-300"
               >
-                Cancelar
+                {t.cancel}
               </button>
               <button
                 type="submit"
                 className="px-4 py-1.5 rounded-lg bg-sky-500 text-slate-950 font-bold text-xs"
               >
-                Guardar Cambios
+                {t.saveChanges}
               </button>
             </div>
           </form>
@@ -1142,7 +1324,7 @@ export default function App() {
           <button
             type="button"
             onClick={handleRecenterMap}
-            title="Centrar en mi ubicación"
+            title={t.recenterTitle}
             className="absolute bottom-3 right-3 z-[400] w-10 h-10 rounded-full bg-slate-900/90 hover:bg-slate-800 active:scale-95 text-sky-400 border border-slate-700/80 shadow-lg backdrop-blur flex items-center justify-center transition"
           >
             <LocateFixed className="w-5 h-5" />
@@ -1152,11 +1334,11 @@ export default function App() {
         <div className="flex items-center justify-between text-xs text-slate-400 px-1">
           <span className="font-semibold text-slate-200 uppercase tracking-wider">
             {activeRide
-              ? 'TU VIAJE EN CURSO'
-              : `SOLICITUDES DISPONIBLES (${availableRides.length})`}
+              ? t.activeTripHeader
+              : t.availableRidesHeader(availableRides.length)}
           </span>
           <span>
-            Tus completados: {myCompletedRides.length} • Ganancia neta:{' '}
+            {t.completedCountLabel}: {myCompletedRides.length} • {t.netEarningsLabel}:{' '}
             <strong className="text-emerald-400">${totalDriverNet.toFixed(2)}</strong>
           </span>
         </div>
@@ -1173,18 +1355,15 @@ export default function App() {
                 </div>
                 <h2 className="text-lg font-bold text-white mt-2 flex items-center gap-2">
                   <User className="w-4 h-4 text-sky-400" />
-                  {activeRide.passenger_name || activeRide.customer_name || 'Pasajero Transy'}
+                  {activeRide.passenger_name || activeRide.customer_name || t.defaultPassenger}
                 </h2>
               </div>
               <div className="text-right">
                 <span className="text-[10px] uppercase tracking-wider text-emerald-300 font-bold block">
-                  Tu ganancia
+                  {t.yourEarnings}
                 </span>
                 <p className="text-xl font-extrabold text-emerald-400">
                   ${calcDriverEarnings(activeRide).toFixed(2)}
-                </p>
-                <p className="text-[11px] text-slate-400">
-                  Tarifa: ${Number(activeRide.fare ?? activeRide.price ?? 0).toFixed(2)}
                 </p>
               </div>
             </div>
@@ -1198,15 +1377,15 @@ export default function App() {
                 }`}
               >
                 <span className="text-[10px] uppercase tracking-wider font-bold text-emerald-400 block">
-                  {isEnRouteToPickup ? 'Hasta recogida (en vivo)' : 'Recogida completada'}
+                  {isEnRouteToPickup ? t.toPickupLive : t.pickupDone}
                 </span>
                 <p className="text-sm font-extrabold text-white mt-0.5 flex items-center gap-1.5">
                   <Clock className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                   {isEnRouteToPickup
                     ? tripMetrics.pickupLeg
                       ? `${tripMetrics.pickupLeg.miles} mi · ${tripMetrics.pickupLeg.minutes} min`
-                      : 'Calculando...'
-                    : 'Pasajero a bordo'}
+                      : t.calculating
+                    : t.passengerOnBoard}
                 </p>
               </div>
 
@@ -1218,11 +1397,11 @@ export default function App() {
                 }`}
               >
                 <span className="text-[10px] uppercase tracking-wider font-bold text-sky-400 block">
-                  Recogida → Destino
+                  {t.pickupToDropoff}
                 </span>
                 <p className="text-sm font-extrabold text-white mt-0.5 flex items-center gap-1.5">
                   <Navigation className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-                  {activeTripSummary || 'Calculando...'}
+                  {activeTripSummary || t.calculating}
                 </p>
               </div>
             </div>
@@ -1240,9 +1419,7 @@ export default function App() {
 
             <div className="bg-slate-950/80 border border-slate-800 rounded-xl p-3 space-y-2">
               <p className="text-[11px] font-bold uppercase tracking-wider text-amber-400">
-                {isEnRouteToPickup
-                  ? '1. Navegar hasta el cliente (Recogida)'
-                  : '2. Navegar hasta el destino del viaje'}
+                {isEnRouteToPickup ? t.navStep1 : t.navStep2}
               </p>
               <div className="grid grid-cols-3 gap-2">
                 <a
@@ -1282,7 +1459,7 @@ export default function App() {
                   className="bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold py-3 rounded-xl flex items-center justify-center gap-2 transition"
                 >
                   <Play className="w-4 h-4" />
-                  Pasajero a bordo (Iniciar Viaje)
+                  {t.startTripBtn}
                 </button>
               )}
 
@@ -1292,7 +1469,7 @@ export default function App() {
                   className="bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold py-3 rounded-xl flex items-center justify-center gap-2 transition"
                 >
                   <Flag className="w-4 h-4" />
-                  Completar Viaje
+                  {t.completeTripBtn}
                 </button>
               )}
 
@@ -1301,7 +1478,7 @@ export default function App() {
                 className="bg-slate-800 hover:bg-rose-950 text-slate-300 hover:text-rose-300 font-semibold py-3 rounded-xl flex items-center justify-center gap-2 transition"
               >
                 <XCircle className="w-4 h-4" />
-                Cancelar
+                {t.cancelRideBtn}
               </button>
             </div>
           </div>
@@ -1309,9 +1486,7 @@ export default function App() {
           <div className="bg-slate-900 border border-slate-800 rounded-2xl p-8 text-center space-y-2">
             <Car className="w-7 h-7 text-slate-500 mx-auto" />
             <p className="text-sm font-medium text-slate-300">
-              {isOnline
-                ? 'Esperando nuevas solicitudes de viaje...'
-                : 'Estás desconectado. Activa EN LÍNEA para recibir viajes.'}
+              {isOnline ? t.waitingRides : t.offlineNotice}
             </p>
           </div>
         ) : (
@@ -1344,18 +1519,15 @@ export default function App() {
                         {renderPaymentBadge(ride)}
                       </div>
                       <h3 className="text-base font-bold text-white mt-1">
-                        {ride.passenger_name || ride.customer_name || 'Pasajero Transy'}
+                        {ride.passenger_name || ride.customer_name || t.defaultPassenger}
                       </h3>
                     </div>
                     <div className="text-right">
                       <span className="text-[10px] uppercase tracking-wider text-emerald-300 font-bold block">
-                        Tu ganancia
+                        {t.yourEarnings}
                       </span>
                       <p className="text-lg font-extrabold text-emerald-400">
                         ${calcDriverEarnings(ride).toFixed(2)}
-                      </p>
-                      <p className="text-[11px] text-slate-400">
-                        Tarifa: ${Number(ride.fare ?? ride.price ?? 0).toFixed(2)}
                       </p>
                     </div>
                   </div>
@@ -1365,7 +1537,7 @@ export default function App() {
                       {pickupInfoText && (
                         <div className="bg-slate-950/80 border border-slate-800 rounded-xl px-3 py-2">
                           <span className="text-[10px] uppercase tracking-wider text-emerald-400 font-bold block">
-                            Hasta recogida
+                            {t.toPickupShort}
                           </span>
                           <span className="text-slate-200 font-bold flex items-center gap-1 mt-0.5">
                             <Clock className="w-3 h-3 text-emerald-400 shrink-0" />
@@ -1376,7 +1548,7 @@ export default function App() {
                       {rideSummary && (
                         <div className="bg-slate-950/80 border border-slate-800 rounded-xl px-3 py-2">
                           <span className="text-[10px] uppercase tracking-wider text-sky-400 font-bold block">
-                            Viaje total
+                            {t.totalTripShort}
                           </span>
                           <span className="text-slate-200 font-bold flex items-center gap-1 mt-0.5">
                             <Navigation className="w-3 h-3 text-sky-400 shrink-0" />
@@ -1403,7 +1575,7 @@ export default function App() {
                     className="w-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold py-3 rounded-xl flex items-center justify-center gap-2 transition"
                   >
                     <CheckCircle2 className="w-4 h-4" />
-                    Aceptar Viaje
+                    {t.acceptRideBtn}
                   </button>
                 </div>
               );
