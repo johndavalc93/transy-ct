@@ -141,10 +141,10 @@ const DRIVER_TEXT = {
     debitCardOption: 'Tarjeta de débito',
     bankAccountOption: 'Cuenta bancaria',
     payoutAmountLabel: 'Monto a enviar ($)',
-    instantArrivalNote: 'Envío inmediato a tarjeta/cuenta elegible.',
+    instantArrivalNote: 'Modo prueba: registra el retiro y actualiza tu saldo disponible.',
     sendingPayout: 'Enviando...',
     sendNowBtn: 'Enviar Ahora',
-    payoutSuccessMsg: (amt) => `¡Enviado! $${Number(amt).toFixed(2)} despachados de inmediato.`,
+    payoutSuccessMsg: (amt) => `¡Enviado! $${Number(amt).toFixed(2)} registrados en tu retiro.`,
     invalidPayoutAmount: 'Ingresa un monto válido mayor a $0 y menor o igual a tu saldo disponible.'
   },
   en: {
@@ -231,10 +231,10 @@ const DRIVER_TEXT = {
     debitCardOption: 'Debit card',
     bankAccountOption: 'Bank account',
     payoutAmountLabel: 'Amount to send ($)',
-    instantArrivalNote: 'Instant transfer to eligible debit card or bank.',
+    instantArrivalNote: 'Test mode: records the payout and updates your available balance.',
     sendingPayout: 'Sending...',
     sendNowBtn: 'Cash Out Now',
-    payoutSuccessMsg: (amt) => `Sent! $${Number(amt).toFixed(2)} dispatched for instant arrival.`,
+    payoutSuccessMsg: (amt) => `Sent! $${Number(amt).toFixed(2)} recorded in your payout history.`,
     invalidPayoutAmount: 'Enter a valid amount greater than $0 up to your available balance.'
   }
 };
@@ -338,7 +338,7 @@ export default function App() {
   const [editLocalPhone, setEditLocalPhone] = useState('');
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
 
-  // Modal de ganancias (Hoy / Semana / Mes) + retiro inmediato
+  // Modal de ganancias (Hoy / Semana / Mes) + retiro de prueba en Supabase
   const [showEarningsModal, setShowEarningsModal] = useState(false);
   const [earningsPeriod, setEarningsPeriod] = useState('day'); // 'day' | 'week' | 'month'
   const [payouts, setPayouts] = useState([]);
@@ -749,6 +749,7 @@ export default function App() {
     +(earningsBreakdown.allTime - totalWithdrawn).toFixed(2)
   );
 
+  // Opción 1: registra el retiro directo en Supabase (driver_payouts) para pruebas
   const handleInstantCashout = async (e) => {
     e.preventDefault();
     setPayoutError('');
@@ -762,48 +763,37 @@ export default function App() {
 
     setSendingPayout(true);
     try {
-      const res = await fetch('/api/driver-instant-payout', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          driver_id: session.user.id,
-          amount: numericAmount,
-          destination_type: payoutDestinationType,
-          method: 'instant'
-        })
-      });
+      const { data: inserted, error } = await supabase
+        .from('driver_payouts')
+        .insert([
+          {
+            driver_id: session.user.id,
+            amount: numericAmount,
+            destination_type: payoutDestinationType,
+            method: 'instant',
+            status: 'paid'
+          }
+        ])
+        .select()
+        .single();
 
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data?.error || 'No se pudo enviar el retiro inmediato.');
-      }
+      if (error) throw error;
 
-      const newRecord = {
-        id: data?.payout_id || String(Date.now()),
+      const newRecord = inserted || {
+        id: String(Date.now()),
         driver_id: session.user.id,
         amount: numericAmount,
         destination_type: payoutDestinationType,
         method: 'instant',
-        status: data?.status || 'paid',
+        status: 'paid',
         created_at: new Date().toISOString()
       };
-
-      await supabase
-        .from('driver_payouts')
-        .insert([{
-          driver_id: session.user.id,
-          amount: numericAmount,
-          destination_type: payoutDestinationType,
-          method: 'instant',
-          status: data?.status || 'paid'
-        }])
-        .catch(() => {});
 
       setPayouts((prev) => [newRecord, ...prev]);
       setPayoutAmount('');
       setPayoutMessage(t.payoutSuccessMsg(numericAmount));
     } catch (err) {
-      setPayoutError(err.message);
+      setPayoutError(err.message || 'No se pudo registrar el retiro.');
     } finally {
       setSendingPayout(false);
     }
@@ -1692,7 +1682,7 @@ export default function App() {
           >
             {t.completedCountLabel}: {myCompletedRides.length} ·{' '}
             <strong className="text-emerald-400 underline decoration-emerald-500/50 underline-offset-2">
-              ${earningsBreakdown.allTime.toFixed(2)}
+              ${availableBalance.toFixed(2)}
             </strong>
           </button>
         </div>
