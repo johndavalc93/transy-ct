@@ -61,19 +61,6 @@ const formatFullPhone = (rawPhone, countryCode = '1') => {
   return `${countryCode}${digits}`;
 };
 
-const toPassengerAuthEmail = (identifier, countryCode = '1') => {
-  const clean = String(identifier || '').trim().toLowerCase();
-  if (clean.includes('@')) return clean;
-  const digits = clean.replace(/\D/g, '');
-  const normalized =
-    digits.length === 10 && countryCode === '1'
-      ? `1${digits}`
-      : digits.startsWith(countryCode) && digits.length > 10
-      ? digits
-      : `${countryCode}${digits}`;
-  return `${normalized}@passenger.transy.app`;
-};
-
 const TRANSLATIONS = {
   es: {
     subtitle: 'Traslados Privados en Connecticut',
@@ -88,17 +75,19 @@ const TRANSLATIONS = {
     signupTab: 'Crear Cuenta',
     fullNameLabel: 'Nombre completo',
     fullNamePlaceholder: 'Ej. Carlos Mendoza',
-    phoneOptionalLabel: 'Celular (opcional si usas correo)',
-    identifierLabel: 'Celular o Correo electrónico',
-    identifierPlaceholder: '2035550199 o tu@correo.com',
+    phoneRequiredLabel: 'Celular',
+    phonePlaceholder: '2035550199',
+    emailRequiredLabel: 'Correo electrónico',
+    emailPlaceholder: 'tu@correo.com',
     passwordLabel: 'Contraseña',
     passwordPlaceholder: 'Mínimo 6 caracteres',
     confirmPasswordLabel: 'Confirmar contraseña',
     confirmPasswordPlaceholder: 'Repite tu contraseña',
     passwordsMismatch: 'Las contraseñas no coinciden.',
     passwordTooShort: 'La contraseña debe tener al menos 6 caracteres.',
-    nameRequired: 'Ingresa tu nombre para crear tu cuenta.',
-    identifierRequired: 'Ingresa tu celular o correo electrónico.',
+    nameRequired: 'Ingresa tu nombre completo.',
+    phoneRequiredError: 'Ingresa tu número de celular para que el conductor pueda contactarte.',
+    emailRequiredError: 'Ingresa tu correo electrónico.',
     loginBtn: 'Entrar',
     signupBtn: 'Crear Cuenta y Continuar',
     processingAuth: 'Procesando...',
@@ -181,17 +170,19 @@ const TRANSLATIONS = {
     signupTab: 'Create Account',
     fullNameLabel: 'Full name',
     fullNamePlaceholder: 'e.g. John Smith',
-    phoneOptionalLabel: 'Phone (optional if using email)',
-    identifierLabel: 'Phone or Email',
-    identifierPlaceholder: '2035550199 or you@email.com',
+    phoneRequiredLabel: 'Phone number',
+    phonePlaceholder: '2035550199',
+    emailRequiredLabel: 'Email address',
+    emailPlaceholder: 'you@email.com',
     passwordLabel: 'Password',
     passwordPlaceholder: 'At least 6 characters',
     confirmPasswordLabel: 'Confirm password',
     confirmPasswordPlaceholder: 'Repeat your password',
     passwordsMismatch: 'Passwords do not match.',
     passwordTooShort: 'Password must be at least 6 characters.',
-    nameRequired: 'Enter your name to create your account.',
-    identifierRequired: 'Enter your phone number or email.',
+    nameRequired: 'Enter your full name.',
+    phoneRequiredError: 'Enter your phone number so your driver can reach you.',
+    emailRequiredError: 'Enter your email address.',
     loginBtn: 'Sign In',
     signupBtn: 'Create Account & Continue',
     processingAuth: 'Processing...',
@@ -293,7 +284,7 @@ export default function App() {
   const [authLoading, setAuthLoading] = useState(true);
   const [authMode, setAuthMode] = useState('login'); // 'login' | 'signup'
   const [authCountry, setAuthCountry] = useState('1');
-  const [authIdentifier, setAuthIdentifier] = useState('');
+  const [authEmail, setAuthEmail] = useState('');
   const [authPassword, setAuthPassword] = useState('');
   const [authConfirmPassword, setAuthConfirmPassword] = useState('');
   const [showAuthPassword, setShowAuthPassword] = useState(false);
@@ -332,13 +323,16 @@ export default function App() {
 
     const meta = user.user_metadata || {};
     const initialName = meta.full_name || '';
+    const initialPhone = meta.phone || '';
+    const initialEmail = meta.email || user.email || '';
+
+    setPassengerProfile({
+      id: user.id,
+      full_name: initialName,
+      phone: initialPhone,
+      email: initialEmail
+    });
     if (initialName) {
-      setPassengerProfile({
-        id: user.id,
-        full_name: initialName,
-        phone: meta.phone || '',
-        email: meta.email || user.email || ''
-      });
       setPassengerName((prev) => prev || initialName);
     }
 
@@ -362,9 +356,9 @@ export default function App() {
     e.preventDefault();
     setAuthError('');
 
-    const cleanId = authIdentifier.trim();
-    if (!cleanId) {
-      setAuthError(t.identifierRequired);
+    const cleanEmail = authEmail.trim().toLowerCase();
+    if (!cleanEmail) {
+      setAuthError(t.emailRequiredError);
       return;
     }
     if (authPassword.length < 6) {
@@ -374,41 +368,47 @@ export default function App() {
 
     setSubmittingAuth(true);
     try {
-      const authEmail = toPassengerAuthEmail(cleanId, authCountry);
-
       if (authMode === 'login') {
         const { error } = await supabase.auth.signInWithPassword({
-          email: authEmail,
+          email: cleanEmail,
           password: authPassword
         });
         if (error) throw error;
       } else {
-        if (!regFullName.trim()) {
+        const cleanName = regFullName.trim();
+        const fullPhone = formatFullPhone(regPhone, authCountry);
+
+        if (!cleanName) {
           throw new Error(t.nameRequired);
+        }
+        if (!fullPhone || fullPhone.replace(/\D/g, '').length < 7) {
+          throw new Error(t.phoneRequiredError);
         }
         if (authPassword !== authConfirmPassword) {
           throw new Error(t.passwordsMismatch);
         }
 
-        const rawPhone = regPhone.trim() || (!cleanId.includes('@') ? cleanId : '');
-        const fullPhone = formatFullPhone(rawPhone, authCountry);
-        const emailVal = cleanId.includes('@') ? cleanId : '';
-        const cleanName = regFullName.trim();
-
         const { data, error } = await supabase.auth.signUp({
-          email: authEmail,
+          email: cleanEmail,
           password: authPassword,
           options: {
             data: {
               full_name: cleanName,
               phone: fullPhone,
-              email: emailVal
+              email: cleanEmail
             }
           }
         });
         if (error) throw error;
 
         setPassengerName(cleanName);
+        setPassengerProfile({
+          id: data?.user?.id || '',
+          full_name: cleanName,
+          phone: fullPhone,
+          email: cleanEmail
+        });
+
         if (data?.user) {
           await supabase
             .from('passengers')
@@ -416,7 +416,7 @@ export default function App() {
               id: data.user.id,
               full_name: cleanName,
               phone: fullPhone,
-              email: emailVal
+              email: cleanEmail
             })
             .catch(() => {});
         }
@@ -1278,6 +1278,7 @@ export default function App() {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             passenger_name: cleanName,
+            passenger_phone: passengerProfile?.phone || '',
             pickup: storedPickup,
             dropoff: finalDropoff,
             pickup_lat: resolvedPickup.lat,
@@ -1477,7 +1478,7 @@ export default function App() {
                 </div>
 
                 <div>
-                  <label className="block text-xs text-slate-400 mb-1">{t.phoneOptionalLabel}</label>
+                  <label className="block text-xs text-slate-400 mb-1">{t.phoneRequiredLabel}</label>
                   <div className="flex gap-2">
                     <select
                       value={authCountry}
@@ -1492,9 +1493,10 @@ export default function App() {
                     </select>
                     <input
                       type="tel"
+                      required
                       value={regPhone}
                       onChange={(e) => setRegPhone(e.target.value)}
-                      placeholder="2035550199"
+                      placeholder={t.phonePlaceholder}
                       className="w-full bg-slate-950 border border-slate-800 focus:border-emerald-500 rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
                     />
                   </div>
@@ -1503,30 +1505,15 @@ export default function App() {
             )}
 
             <div>
-              <label className="block text-xs text-slate-400 mb-1">{t.identifierLabel}</label>
-              <div className="flex gap-2">
-                {!authIdentifier.includes('@') && (
-                  <select
-                    value={authCountry}
-                    onChange={(e) => setAuthCountry(e.target.value)}
-                    className="bg-slate-950 border border-slate-800 focus:border-emerald-500 rounded-xl px-2.5 py-2.5 text-xs text-white outline-none shrink-0"
-                  >
-                    {COUNTRY_CODES.map((c) => (
-                      <option key={c.code} value={c.code}>
-                        {c.label}
-                      </option>
-                    ))}
-                  </select>
-                )}
-                <input
-                  type="text"
-                  required
-                  value={authIdentifier}
-                  onChange={(e) => setAuthIdentifier(e.target.value)}
-                  placeholder={t.identifierPlaceholder}
-                  className="w-full bg-slate-950 border border-slate-800 focus:border-emerald-500 rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
-                />
-              </div>
+              <label className="block text-xs text-slate-400 mb-1">{t.emailRequiredLabel}</label>
+              <input
+                type="email"
+                required
+                value={authEmail}
+                onChange={(e) => setAuthEmail(e.target.value)}
+                placeholder={t.emailPlaceholder}
+                className="w-full bg-slate-950 border border-slate-800 focus:border-emerald-500 rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
+              />
             </div>
 
             <div>
