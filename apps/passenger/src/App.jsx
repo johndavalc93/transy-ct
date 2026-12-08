@@ -40,7 +40,8 @@ const DRIVER_PHONE = '12035550199'; // Formato: 1 + código de área + número (
 const DRIVER_PROFILE = {
   name: 'Jhon Valencia',
   vehicle: 'White 2016 Mazda 3',
-  photoUrl: ''
+  photoUrl: '',
+  vehiclePhotoUrl: ''
 };
 
 const COUNTRY_CODES = [
@@ -129,6 +130,9 @@ const TRANSLATIONS = {
     confirmBtn: 'Confirmar',
     defaultPassenger: 'Pasajero Transy',
     driverCardLabel: 'Tu conductor asignado',
+    tapPhotoHint: 'Toca para ampliar',
+    vehiclePhotoAlt: 'Vehículo asignado',
+    closePreview: 'Cerrar',
     vehicleLabel: 'Vehículo',
     liveToPickup: 'Conductor en camino a recogerte',
     liveToDropoff: 'En camino a tu destino',
@@ -224,6 +228,9 @@ const TRANSLATIONS = {
     confirmBtn: 'Confirm',
     defaultPassenger: 'Transy Passenger',
     driverCardLabel: 'Assigned driver',
+    tapPhotoHint: 'Tap to enlarge',
+    vehiclePhotoAlt: 'Assigned vehicle',
+    closePreview: 'Close',
     vehicleLabel: 'Vehicle',
     liveToPickup: 'Driver on the way to pick you up',
     liveToDropoff: 'En route to your destination',
@@ -294,6 +301,9 @@ export default function App() {
   const [authError, setAuthError] = useState('');
   const [submittingAuth, setSubmittingAuth] = useState(false);
   const [passengerProfile, setPassengerProfile] = useState(null);
+
+  // Modal circular para ampliar foto del conductor / vehículo
+  const [expandedDriverModal, setExpandedDriverModal] = useState(false);
 
   const [deferredPrompt, setDeferredPrompt] = useState(null);
   const [isStandalone, setIsStandalone] = useState(false);
@@ -540,6 +550,21 @@ export default function App() {
       Number(routeStats.minutes) > 0
   );
 
+  // Devuelve la etiqueta localizada de "Cuándo" según el idioma activo (ES / EN)
+  const getLocalizedWhenLabel = (ride) => {
+    if (!ride) return t.nowValue;
+    const saved = rideScheduleMeta[ride.id];
+    if (
+      !saved ||
+      saved === 'As soon as possible (Now)' ||
+      saved === 'Lo antes posible (Ahora)' ||
+      saved === 'NOW'
+    ) {
+      return t.nowValue;
+    }
+    return saved;
+  };
+
   useEffect(() => {
     pinAdjustModeRef.current = pinAdjustMode;
     if (mapInstance.current) {
@@ -579,11 +604,12 @@ export default function App() {
     };
   }, [session?.user?.id]);
 
-  // Refresco suave mientras hay un viaje activo para actualizar GPS y ETA en vivo sin demoras
   useEffect(() => {
     if (!session?.user || !currentRideId) return;
     const isActive =
-      trackedRide?.status === 'accepted' || trackedRide?.status === 'in_progress' || trackedRide?.status === 'pending';
+      trackedRide?.status === 'accepted' ||
+      trackedRide?.status === 'in_progress' ||
+      trackedRide?.status === 'pending';
     if (!isActive) return;
 
     const interval = setInterval(() => {
@@ -1237,7 +1263,7 @@ export default function App() {
   };
 
   const formatScheduleText = (scheduledFlag, dateVal, timeVal) => {
-    if (!scheduledFlag || !dateVal || !timeVal) return t.nowValue;
+    if (!scheduledFlag || !dateVal || !timeVal) return 'NOW';
     return `${dateVal} • ${timeVal}`;
   };
 
@@ -1360,6 +1386,7 @@ export default function App() {
   const handleDismissTrackedRide = () => {
     setCurrentRideId(null);
     setLiveLegStats(null);
+    setExpandedDriverModal(false);
     localStorage.removeItem('transy_active_ride');
   };
 
@@ -1373,12 +1400,13 @@ export default function App() {
 
   const hasAssignedDriver =
     trackedRide && (trackedRide.status === 'accepted' || trackedRide.status === 'in_progress');
+  const localizedWhenText = getLocalizedWhenLabel(trackedRide);
   const outboundMessage = trackedRide
     ? t.smsTemplate(
         trackedRide.passenger_name,
         trackedRide.pickup,
         trackedRide.dropoff,
-        rideScheduleMeta[trackedRide.id] || t.nowValue
+        localizedWhenText
       )
     : '';
 
@@ -1843,7 +1871,7 @@ export default function App() {
               <div className="flex items-start gap-2">
                 <Clock className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
                 <span>
-                  <strong>{t.whenWord}:</strong> {rideScheduleMeta[trackedRide.id] || t.nowValue}
+                  <strong>{t.whenWord}:</strong> {localizedWhenText}
                 </span>
               </div>
               <div className="flex items-start gap-2">
@@ -1863,6 +1891,8 @@ export default function App() {
             {hasAssignedDriver &&
               (() => {
                 const assignedPhoto = trackedRide?.driver_photo || DRIVER_PROFILE?.photoUrl || '';
+                const assignedVehiclePhoto =
+                  trackedRide?.driver_vehicle_photo || DRIVER_PROFILE?.vehiclePhotoUrl || '';
                 const assignedName =
                   trackedRide?.driver_name || DRIVER_PROFILE?.name || 'Conductor Transy';
                 const assignedVehicle =
@@ -1876,17 +1906,24 @@ export default function App() {
                 return (
                   <div className="space-y-3 mt-3">
                     <div className="flex items-center gap-3 bg-slate-900/95 border border-emerald-500/35 rounded-2xl p-3.5 shadow-lg">
-                      {assignedPhoto ? (
-                        <img
-                          src={assignedPhoto}
-                          alt={assignedName}
-                          className="w-12 h-12 rounded-full object-cover border-2 border-emerald-400 shrink-0"
-                        />
-                      ) : (
-                        <div className="w-12 h-12 rounded-full bg-emerald-500/20 border border-emerald-400/40 flex items-center justify-center text-emerald-300 font-bold text-sm shrink-0">
-                          {driverInitials || assignedName.slice(0, 2).toUpperCase()}
-                        </div>
-                      )}
+                      <button
+                        type="button"
+                        onClick={() => setExpandedDriverModal(true)}
+                        title={t.tapPhotoHint}
+                        className="relative group shrink-0 focus:outline-none"
+                      >
+                        {assignedPhoto ? (
+                          <img
+                            src={assignedPhoto}
+                            alt={assignedName}
+                            className="w-14 h-14 rounded-full object-cover border-2 border-emerald-400 ring-2 ring-emerald-500/25 group-hover:scale-105 transition"
+                          />
+                        ) : (
+                          <div className="w-14 h-14 rounded-full bg-emerald-500/20 border-2 border-emerald-400/50 flex items-center justify-center text-emerald-300 font-bold text-base group-hover:scale-105 transition">
+                            {driverInitials || assignedName.slice(0, 2).toUpperCase()}
+                          </div>
+                        )}
+                      </button>
 
                       <div className="min-w-0 flex-1">
                         <p className="text-[10px] uppercase tracking-wider text-emerald-400 font-bold">
@@ -1899,8 +1936,88 @@ export default function App() {
                             {assignedPlate}
                           </span>
                         </p>
+                        <button
+                          type="button"
+                          onClick={() => setExpandedDriverModal(true)}
+                          className="text-[10px] text-emerald-400/90 hover:text-emerald-300 underline underline-offset-2 mt-0.5"
+                        >
+                          {t.tapPhotoHint}
+                        </button>
                       </div>
+
+                      {assignedVehiclePhoto && (
+                        <button
+                          type="button"
+                          onClick={() => setExpandedDriverModal(true)}
+                          className="shrink-0 group focus:outline-none"
+                          title={t.vehiclePhotoAlt}
+                        >
+                          <img
+                            src={assignedVehiclePhoto}
+                            alt={t.vehiclePhotoAlt}
+                            className="w-20 h-14 rounded-xl object-cover border border-slate-700 group-hover:border-emerald-400 transition shadow-md"
+                          />
+                        </button>
+                      )}
                     </div>
+
+                    {expandedDriverModal && (
+                      <div
+                        onClick={() => setExpandedDriverModal(false)}
+                        className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-4"
+                      >
+                        <div
+                          onClick={(e) => e.stopPropagation()}
+                          className="relative w-full max-w-xs bg-slate-900 border border-emerald-500/40 rounded-3xl p-6 shadow-2xl flex flex-col items-center text-center space-y-4"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => setExpandedDriverModal(false)}
+                            aria-label={t.closePreview}
+                            className="absolute top-3.5 right-3.5 w-8 h-8 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center transition"
+                          >
+                            <X className="w-4 h-4" />
+                          </button>
+
+                          <span className="text-[10px] uppercase tracking-widest text-emerald-400 font-bold">
+                            {t.driverCardLabel}
+                          </span>
+
+                          {/* Círculo principal estilo Lyft */}
+                          <div className="relative p-1.5 rounded-full bg-gradient-to-tr from-emerald-500 via-teal-400 to-sky-400 shadow-xl shadow-emerald-500/20">
+                            {assignedPhoto ? (
+                              <img
+                                src={assignedPhoto}
+                                alt={assignedName}
+                                className="w-44 h-44 rounded-full object-cover border-4 border-slate-950"
+                              />
+                            ) : (
+                              <div className="w-44 h-44 rounded-full bg-slate-950 flex items-center justify-center text-emerald-300 font-black text-4xl">
+                                {driverInitials || assignedName.slice(0, 2).toUpperCase()}
+                              </div>
+                            )}
+                          </div>
+
+                          <div className="space-y-1">
+                            <h3 className="text-lg font-extrabold text-white">{assignedName}</h3>
+                            <p className="text-xs text-slate-300">{assignedVehicle}</p>
+                            <div className="inline-block px-3 py-1 rounded-full bg-amber-400/15 border border-amber-400/40 text-amber-300 font-black text-xs tracking-widest">
+                              {assignedPlate}
+                            </div>
+                          </div>
+
+                          {assignedVehiclePhoto && (
+                            <div className="w-full pt-1">
+                              <img
+                                src={assignedVehiclePhoto}
+                                alt={t.vehiclePhotoAlt}
+                                className="w-full h-32 rounded-2xl object-cover border border-slate-700 shadow-lg"
+                              />
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    )}
 
                     {assignedPhone && (
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
