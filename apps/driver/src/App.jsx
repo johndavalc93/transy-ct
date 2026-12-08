@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { createClient } from '@supabase/supabase-js';
 import {
   MapPin,
@@ -24,7 +24,11 @@ import {
   Eye,
   EyeOff,
   LocateFixed,
-  Image as ImageIcon
+  Image as ImageIcon,
+  Wallet,
+  Zap,
+  X,
+  Building2
 } from 'lucide-react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
@@ -125,7 +129,23 @@ const DRIVER_TEXT = {
     dropoffFallback: 'Destino no especificado',
     myLivePosPopup: 'Tu posición en vivo',
     pickupPopupPrefix: 'Recogida: ',
-    dropoffPopupPrefix: 'Destino: '
+    dropoffPopupPrefix: 'Destino: ',
+    earningsTitle: 'Tus Ganancias',
+    tabDay: 'Hoy',
+    tabWeek: 'Semana',
+    tabMonth: 'Mes',
+    availableBalanceLabel: 'Saldo disponible para retiro',
+    tripsInPeriod: (count) => `${count} viajes completados`,
+    instantCashoutBtn: 'Retiro Inmediato',
+    destinationTypeLabel: 'Enviar a',
+    debitCardOption: 'Tarjeta de débito',
+    bankAccountOption: 'Cuenta bancaria',
+    payoutAmountLabel: 'Monto a enviar ($)',
+    instantArrivalNote: 'Envío inmediato a tarjeta/cuenta elegible.',
+    sendingPayout: 'Enviando...',
+    sendNowBtn: 'Enviar Ahora',
+    payoutSuccessMsg: (amt) => `¡Enviado! $${Number(amt).toFixed(2)} despachados de inmediato.`,
+    invalidPayoutAmount: 'Ingresa un monto válido mayor a $0 y menor o igual a tu saldo disponible.'
   },
   en: {
     loadingAuth: 'Loading driver account...',
@@ -199,7 +219,23 @@ const DRIVER_TEXT = {
     dropoffFallback: 'Dropoff not specified',
     myLivePosPopup: 'Your live location',
     pickupPopupPrefix: 'Pickup: ',
-    dropoffPopupPrefix: 'Dropoff: '
+    dropoffPopupPrefix: 'Dropoff: ',
+    earningsTitle: 'Your Earnings',
+    tabDay: 'Today',
+    tabWeek: 'Week',
+    tabMonth: 'Month',
+    availableBalanceLabel: 'Available to cash out',
+    tripsInPeriod: (count) => `${count} completed trips`,
+    instantCashoutBtn: 'Instant Cash Out',
+    destinationTypeLabel: 'Send to',
+    debitCardOption: 'Debit card',
+    bankAccountOption: 'Bank account',
+    payoutAmountLabel: 'Amount to send ($)',
+    instantArrivalNote: 'Instant transfer to eligible debit card or bank.',
+    sendingPayout: 'Sending...',
+    sendNowBtn: 'Cash Out Now',
+    payoutSuccessMsg: (amt) => `Sent! $${Number(amt).toFixed(2)} dispatched for instant arrival.`,
+    invalidPayoutAmount: 'Enter a valid amount greater than $0 up to your available balance.'
   }
 };
 
@@ -302,6 +338,16 @@ export default function App() {
   const [editLocalPhone, setEditLocalPhone] = useState('');
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
 
+  // Modal de ganancias (Hoy / Semana / Mes) + retiro inmediato
+  const [showEarningsModal, setShowEarningsModal] = useState(false);
+  const [earningsPeriod, setEarningsPeriod] = useState('day'); // 'day' | 'week' | 'month'
+  const [payouts, setPayouts] = useState([]);
+  const [payoutDestinationType, setPayoutDestinationType] = useState('debit_card'); // 'debit_card' | 'bank_account'
+  const [payoutAmount, setPayoutAmount] = useState('');
+  const [sendingPayout, setSendingPayout] = useState(false);
+  const [payoutMessage, setPayoutMessage] = useState('');
+  const [payoutError, setPayoutError] = useState('');
+
   const [isOnline, setIsOnline] = useState(
     () => localStorage.getItem('transy_driver_online') !== '0'
   );
@@ -393,6 +439,22 @@ export default function App() {
       if (!activeProf.photo_url || !activeProf.vehicle_photo_url) {
         setEditingProfile(true);
       }
+    }
+  };
+
+  const fetchPayouts = async (uid) => {
+    if (!uid) return;
+    try {
+      const { data } = await supabase
+        .from('driver_payouts')
+        .select('*')
+        .eq('driver_id', uid)
+        .order('created_at', { ascending: false });
+      if (Array.isArray(data)) {
+        setPayouts(data);
+      }
+    } catch {
+      // Si la tabla aún no existe, se mantiene en [] sin bloquear la vista
     }
   };
 
@@ -491,6 +553,8 @@ export default function App() {
     await supabase.auth.signOut();
     setDriverProfile(null);
     setRides([]);
+    setPayouts([]);
+    setShowEarningsModal(false);
     setPassword('');
     setConfirmPassword('');
   };
@@ -592,6 +656,7 @@ export default function App() {
     if (!session?.user) return;
     loadDriverProfile(session.user.id, session.user.user_metadata);
     fetchRides();
+    fetchPayouts(session.user.id);
 
     const channel = supabase
       .channel('rides-realtime-driver')
@@ -624,6 +689,125 @@ export default function App() {
 
     return () => navigator.geolocation.clearWatch(watchId);
   }, [session?.user?.id, lang]);
+
+  const userId = session?.user?.id;
+
+  const myCompletedRides = useMemo(
+    () =>
+      rides.filter(
+        (r) => r.status === 'completed' && (!r.driver_id || r.driver_id === userId)
+      ),
+    [rides, userId]
+  );
+
+  const earningsBreakdown = useMemo(() => {
+    const now = new Date();
+    const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const dayOfWeek = now.getDay(); // 0 = domingo
+    const startOfWeek = new Date(
+      now.getFullYear(),
+      now.getMonth(),
+      now.getDate() - dayOfWeek
+    );
+    const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+
+    const sumRides = (filterFn) => {
+      const list = myCompletedRides.filter((r) => {
+        const rawDate = r.completed_at || r.updated_at || r.created_at;
+        if (!rawDate) return true;
+        const dt = new Date(rawDate);
+        if (Number.isNaN(dt.getTime())) return true;
+        return filterFn(dt);
+      });
+      return {
+        amount: +list.reduce((acc, item) => acc + calcDriverEarnings(item), 0).toFixed(2),
+        count: list.length
+      };
+    };
+
+    return {
+      day: sumRides((dt) => dt >= startOfDay),
+      week: sumRides((dt) => dt >= startOfWeek),
+      month: sumRides((dt) => dt >= startOfMonth),
+      allTime: +myCompletedRides
+        .reduce((acc, item) => acc + calcDriverEarnings(item), 0)
+        .toFixed(2)
+    };
+  }, [myCompletedRides]);
+
+  const totalWithdrawn = useMemo(
+    () =>
+      +payouts
+        .filter((p) => p.status !== 'failed')
+        .reduce((sum, p) => sum + (Number(p.amount) || 0), 0)
+        .toFixed(2),
+    [payouts]
+  );
+
+  const availableBalance = Math.max(
+    0,
+    +(earningsBreakdown.allTime - totalWithdrawn).toFixed(2)
+  );
+
+  const handleInstantCashout = async (e) => {
+    e.preventDefault();
+    setPayoutError('');
+    setPayoutMessage('');
+
+    const numericAmount = +(Number(payoutAmount) || 0).toFixed(2);
+    if (!numericAmount || numericAmount <= 0 || numericAmount > availableBalance) {
+      setPayoutError(t.invalidPayoutAmount);
+      return;
+    }
+
+    setSendingPayout(true);
+    try {
+      const res = await fetch('/api/driver-instant-payout', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          driver_id: session.user.id,
+          amount: numericAmount,
+          destination_type: payoutDestinationType,
+          method: 'instant'
+        })
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data?.error || 'No se pudo enviar el retiro inmediato.');
+      }
+
+      const newRecord = {
+        id: data?.payout_id || String(Date.now()),
+        driver_id: session.user.id,
+        amount: numericAmount,
+        destination_type: payoutDestinationType,
+        method: 'instant',
+        status: data?.status || 'paid',
+        created_at: new Date().toISOString()
+      };
+
+      await supabase
+        .from('driver_payouts')
+        .insert([{
+          driver_id: session.user.id,
+          amount: numericAmount,
+          destination_type: payoutDestinationType,
+          method: 'instant',
+          status: data?.status || 'paid'
+        }])
+        .catch(() => {});
+
+      setPayouts((prev) => [newRecord, ...prev]);
+      setPayoutAmount('');
+      setPayoutMessage(t.payoutSuccessMsg(numericAmount));
+    } catch (err) {
+      setPayoutError(err.message);
+    } finally {
+      setSendingPayout(false);
+    }
+  };
 
   const getPickupText = (r) =>
     r?.pickup_address ||
@@ -693,12 +877,6 @@ export default function App() {
     }
     return `https://www.google.com/maps/dir/?api=1&destination=${target}&travelmode=driving`;
   };
-
-  const userId = session?.user?.id;
-  const myCompletedRides = rides.filter(
-    (r) => r.status === 'completed' && (!r.driver_id || r.driver_id === userId)
-  );
-  const totalDriverNet = myCompletedRides.reduce((sum, r) => sum + calcDriverEarnings(r), 0);
 
   const activeRide = rides.find(
     (r) =>
@@ -934,6 +1112,7 @@ export default function App() {
     }
     if (status === 'completed') {
       payload.payment_status = 'paid';
+      payload.completed_at = new Date().toISOString();
     }
 
     const { error } = await supabase.from('rides').update(payload).eq('id', id);
@@ -1274,6 +1453,8 @@ export default function App() {
     ? formatRideTripSummary(activeRide, tripMetrics.tripLeg)
     : '';
 
+  const currentPeriodData = earningsBreakdown[earningsPeriod] || { amount: 0, count: 0 };
+
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col">
       <header className="border-b border-slate-800 bg-slate-900/95 backdrop-blur sticky top-0 z-20">
@@ -1500,11 +1681,189 @@ export default function App() {
               ? t.activeTripHeader
               : t.availableRidesHeader(availableRides.length)}
           </span>
-          <span>
+          <button
+            type="button"
+            onClick={() => {
+              setPayoutMessage('');
+              setPayoutError('');
+              setShowEarningsModal(true);
+            }}
+            className="text-right hover:opacity-90 transition focus:outline-none"
+          >
             {t.completedCountLabel}: {myCompletedRides.length} ·{' '}
-            <strong className="text-emerald-400">${totalDriverNet.toFixed(2)}</strong>
-          </span>
+            <strong className="text-emerald-400 underline decoration-emerald-500/50 underline-offset-2">
+              ${earningsBreakdown.allTime.toFixed(2)}
+            </strong>
+          </button>
         </div>
+
+        {showEarningsModal && (
+          <div
+            onClick={() => setShowEarningsModal(false)}
+            className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-2xl space-y-4"
+            >
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <Wallet className="w-5 h-5 text-emerald-400" />
+                  <h2 className="text-base font-bold text-white">{t.earningsTitle}</h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowEarningsModal(false)}
+                  className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="grid grid-cols-3 gap-1.5 bg-slate-950 p-1 rounded-xl border border-slate-800 text-xs font-bold">
+                <button
+                  type="button"
+                  onClick={() => setEarningsPeriod('day')}
+                  className={`py-2 rounded-lg transition ${
+                    earningsPeriod === 'day'
+                      ? 'bg-emerald-500 text-slate-950'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  {t.tabDay}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEarningsPeriod('week')}
+                  className={`py-2 rounded-lg transition ${
+                    earningsPeriod === 'week'
+                      ? 'bg-emerald-500 text-slate-950'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  {t.tabWeek}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEarningsPeriod('month')}
+                  className={`py-2 rounded-lg transition ${
+                    earningsPeriod === 'month'
+                      ? 'bg-emerald-500 text-slate-950'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  {t.tabMonth}
+                </button>
+              </div>
+
+              <div className="bg-slate-950 border border-slate-800 rounded-xl p-4 text-center space-y-1">
+                <span className="text-[11px] uppercase tracking-wider text-slate-400 font-semibold block">
+                  {earningsPeriod === 'day'
+                    ? t.tabDay
+                    : earningsPeriod === 'week'
+                    ? t.tabWeek
+                    : t.tabMonth}
+                </span>
+                <p className="text-3xl font-black text-emerald-400">
+                  ${currentPeriodData.amount.toFixed(2)}
+                </p>
+                <p className="text-xs text-slate-400">
+                  {t.tripsInPeriod(currentPeriodData.count)}
+                </p>
+              </div>
+
+              <div className="flex items-center justify-between bg-emerald-950/30 border border-emerald-500/30 rounded-xl px-3.5 py-2.5 text-xs">
+                <span className="text-slate-300 font-medium">{t.availableBalanceLabel}</span>
+                <strong className="text-base font-extrabold text-emerald-400">
+                  ${availableBalance.toFixed(2)}
+                </strong>
+              </div>
+
+              <form onSubmit={handleInstantCashout} className="space-y-3 pt-1">
+                <div>
+                  <label className="block text-xs text-slate-400 mb-1">
+                    {t.destinationTypeLabel}
+                  </label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setPayoutDestinationType('debit_card')}
+                      className={`py-2 px-3 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 transition ${
+                        payoutDestinationType === 'debit_card'
+                          ? 'bg-sky-500/20 border-sky-500 text-sky-300'
+                          : 'bg-slate-950 border-slate-800 text-slate-400'
+                      }`}
+                    >
+                      <CreditCard className="w-3.5 h-3.5" />
+                      {t.debitCardOption}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPayoutDestinationType('bank_account')}
+                      className={`py-2 px-3 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 transition ${
+                        payoutDestinationType === 'bank_account'
+                          ? 'bg-sky-500/20 border-sky-500 text-sky-300'
+                          : 'bg-slate-950 border-slate-800 text-slate-400'
+                      }`}
+                    >
+                      <Building2 className="w-3.5 h-3.5" />
+                      {t.bankAccountOption}
+                    </button>
+                  </div>
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="text-xs text-slate-400">{t.payoutAmountLabel}</label>
+                    <button
+                      type="button"
+                      onClick={() => setPayoutAmount(availableBalance.toFixed(2))}
+                      className="text-[11px] font-bold text-emerald-400 hover:underline"
+                    >
+                      MAX (${availableBalance.toFixed(2)})
+                    </button>
+                  </div>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0.01"
+                    max={availableBalance}
+                    value={payoutAmount}
+                    onChange={(e) => setPayoutAmount(e.target.value)}
+                    placeholder="0.00"
+                    className="w-full bg-slate-950 border border-slate-800 focus:border-emerald-500 rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
+                  />
+                </div>
+
+                <p className="text-[11px] text-slate-400 flex items-center gap-1.5">
+                  <Zap className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                  <span>{t.instantArrivalNote}</span>
+                </p>
+
+                {payoutError && (
+                  <p className="text-xs text-rose-400 bg-rose-950/50 border border-rose-500/30 p-2.5 rounded-xl">
+                    {payoutError}
+                  </p>
+                )}
+
+                {payoutMessage && (
+                  <p className="text-xs text-emerald-300 bg-emerald-950/50 border border-emerald-500/30 p-2.5 rounded-xl">
+                    {payoutMessage}
+                  </p>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={sendingPayout || availableBalance <= 0}
+                  className="w-full bg-emerald-500 hover:bg-emerald-400 disabled:opacity-45 text-slate-950 font-bold py-3 rounded-xl flex items-center justify-center gap-2 transition text-sm"
+                >
+                  <Zap className="w-4 h-4" />
+                  {sendingPayout ? t.sendingPayout : t.sendNowBtn}
+                </button>
+              </form>
+            </div>
+          </div>
+        )}
 
         {activeRide ? (
           <div className="bg-slate-900 border border-sky-500/40 rounded-2xl p-4 space-y-3.5">
@@ -1521,14 +1880,18 @@ export default function App() {
                   {activeRide.passenger_name || activeRide.customer_name || t.defaultPassenger}
                 </h2>
               </div>
-              <div className="text-right">
+              <button
+                type="button"
+                onClick={() => setShowEarningsModal(true)}
+                className="text-right hover:opacity-90 transition focus:outline-none"
+              >
                 <span className="text-[10px] uppercase tracking-wider text-emerald-300 font-bold block">
                   {t.yourEarnings}
                 </span>
                 <p className="text-xl font-extrabold text-emerald-400">
                   ${calcDriverEarnings(activeRide).toFixed(2)}
                 </p>
-              </div>
+              </button>
             </div>
 
             <div className="grid grid-cols-2 gap-2 text-xs">
