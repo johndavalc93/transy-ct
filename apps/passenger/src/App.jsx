@@ -1,7 +1,28 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
-  MapPin, Navigation, Car, AlertCircle,
-  Compass, MessageCircle, MessageSquare, User, X, Move, Calendar, Clock, Check, Download, Share, CreditCard, Banknote, LocateFixed
+  MapPin,
+  Navigation,
+  Car,
+  AlertCircle,
+  Compass,
+  MessageCircle,
+  MessageSquare,
+  User,
+  X,
+  Move,
+  Calendar,
+  Clock,
+  Check,
+  Download,
+  Share,
+  CreditCard,
+  Banknote,
+  LocateFixed,
+  LogIn,
+  UserPlus,
+  LogOut,
+  Eye,
+  EyeOff
 } from 'lucide-react';
 import { supabase } from './supabaseClient';
 import L from 'leaflet';
@@ -14,12 +35,43 @@ L.Icon.Default.mergeOptions({
   shadowUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png',
 });
 
-// CONFIGURACIÓN RÁPIDA (Teléfono y datos del conductor)
+// CONFIGURACIÓN RÁPIDA (Teléfono y datos de respaldo del conductor)
 const DRIVER_PHONE = '12035550199'; // Formato: 1 + código de área + número (sin espacios ni guiones)
 const DRIVER_PROFILE = {
   name: 'Jhon Valencia',
   vehicle: 'White 2016 Mazda 3',
   photoUrl: ''
+};
+
+const COUNTRY_CODES = [
+  { code: '1', label: '🇺🇸 +1 (USA)' },
+  { code: '57', label: '🇨🇴 +57 (COL)' },
+  { code: '52', label: '🇲🇽 +52 (MEX)' },
+  { code: '1809', label: '🇩🇴 +1 (RD)' },
+  { code: '593', label: '🇪🇨 +593 (ECU)' },
+  { code: '51', label: '🇵🇪 +51 (PER)' },
+  { code: '34', label: '🇪🇸 +34 (ESP)' }
+];
+
+const formatFullPhone = (rawPhone, countryCode = '1') => {
+  const digits = String(rawPhone || '').replace(/\D/g, '');
+  if (!digits) return '';
+  if (digits.length === 10 && countryCode === '1') return `1${digits}`;
+  if (digits.startsWith(countryCode) && digits.length > 10) return digits;
+  return `${countryCode}${digits}`;
+};
+
+const toPassengerAuthEmail = (identifier, countryCode = '1') => {
+  const clean = String(identifier || '').trim().toLowerCase();
+  if (clean.includes('@')) return clean;
+  const digits = clean.replace(/\D/g, '');
+  const normalized =
+    digits.length === 10 && countryCode === '1'
+      ? `1${digits}`
+      : digits.startsWith(countryCode) && digits.length > 10
+      ? digits
+      : `${countryCode}${digits}`;
+  return `${normalized}@passenger.transy.app`;
 };
 
 const TRANSLATIONS = {
@@ -30,6 +82,27 @@ const TRANSLATIONS = {
     iosInstallStep1: '1. Toca el botón Compartir en la barra inferior de Safari.',
     iosInstallStep2: '2. Desliza y selecciona "Agregar a inicio".',
     understood: 'Entendido',
+    authLoadingText: 'Cargando cuenta de pasajero...',
+    authSubtitle: 'Acceso rápido para pedir viajes en Connecticut',
+    loginTab: 'Iniciar Sesión',
+    signupTab: 'Crear Cuenta',
+    fullNameLabel: 'Nombre completo',
+    fullNamePlaceholder: 'Ej. Carlos Mendoza',
+    phoneOptionalLabel: 'Celular (opcional si usas correo)',
+    identifierLabel: 'Celular o Correo electrónico',
+    identifierPlaceholder: '2035550199 o tu@correo.com',
+    passwordLabel: 'Contraseña',
+    passwordPlaceholder: 'Mínimo 6 caracteres',
+    confirmPasswordLabel: 'Confirmar contraseña',
+    confirmPasswordPlaceholder: 'Repite tu contraseña',
+    passwordsMismatch: 'Las contraseñas no coinciden.',
+    passwordTooShort: 'La contraseña debe tener al menos 6 caracteres.',
+    nameRequired: 'Ingresa tu nombre para crear tu cuenta.',
+    identifierRequired: 'Ingresa tu celular o correo electrónico.',
+    loginBtn: 'Entrar',
+    signupBtn: 'Crear Cuenta y Continuar',
+    processingAuth: 'Procesando...',
+    logoutTitle: 'Cerrar sesión',
     useGps: 'Usar mi GPS',
     locating: 'Ubicando...',
     recenterTitle: 'Centrar mapa',
@@ -51,10 +124,13 @@ const TRANSLATIONS = {
     dropoffLabel: 'Destino',
     dropoffPlaceholder: 'Escribe dirección exacta o aeropuerto...',
     searchingAddr: 'Buscando sugerencias...',
+    quotePendingHint: 'Ingresa tu nombre, punto de partida y destino para calcular la tarifa.',
+    calculatingRoute: 'Calculando ruta y tarifa...',
     paymentMethodLabel: 'Método de pago',
     payOnlineOption: 'Tarjeta / Apple Pay',
     payDriverOption: 'Efectivo / Zelle al abordar',
     payAndConfirmBtn: 'Pagar y Confirmar',
+    completeFieldsBtn: 'Completa nombre, origen y destino',
     redirectingPayment: 'Abriendo pago seguro...',
     verifyingPayment: 'Confirmando tu pago...',
     paymentCancelledNotice: 'El pago fue cancelado. Puedes intentarlo de nuevo o elegir pagar al conductor.',
@@ -99,6 +175,27 @@ const TRANSLATIONS = {
     iosInstallStep1: '1. Tap the Share button at the bottom of Safari.',
     iosInstallStep2: '2. Scroll down and tap "Add to Home Screen".',
     understood: 'Got it',
+    authLoadingText: 'Loading passenger account...',
+    authSubtitle: 'Quick sign-in to book rides in Connecticut',
+    loginTab: 'Sign In',
+    signupTab: 'Create Account',
+    fullNameLabel: 'Full name',
+    fullNamePlaceholder: 'e.g. John Smith',
+    phoneOptionalLabel: 'Phone (optional if using email)',
+    identifierLabel: 'Phone or Email',
+    identifierPlaceholder: '2035550199 or you@email.com',
+    passwordLabel: 'Password',
+    passwordPlaceholder: 'At least 6 characters',
+    confirmPasswordLabel: 'Confirm password',
+    confirmPasswordPlaceholder: 'Repeat your password',
+    passwordsMismatch: 'Passwords do not match.',
+    passwordTooShort: 'Password must be at least 6 characters.',
+    nameRequired: 'Enter your name to create your account.',
+    identifierRequired: 'Enter your phone number or email.',
+    loginBtn: 'Sign In',
+    signupBtn: 'Create Account & Continue',
+    processingAuth: 'Processing...',
+    logoutTitle: 'Sign out',
     useGps: 'Use my GPS',
     locating: 'Locating...',
     recenterTitle: 'Center map',
@@ -120,10 +217,13 @@ const TRANSLATIONS = {
     dropoffLabel: 'Destination',
     dropoffPlaceholder: 'Type exact address or airport...',
     searchingAddr: 'Searching suggestions...',
+    quotePendingHint: 'Enter your name, pickup, and destination to calculate your fare.',
+    calculatingRoute: 'Calculating route and fare...',
     paymentMethodLabel: 'Payment method',
     payOnlineOption: 'Card / Apple Pay',
     payDriverOption: 'Cash / Zelle at pickup',
     payAndConfirmBtn: 'Pay & Confirm',
+    completeFieldsBtn: 'Enter name, pickup & destination',
     redirectingPayment: 'Opening secure checkout...',
     verifyingPayment: 'Confirming your payment...',
     paymentCancelledNotice: 'Payment was cancelled. You can try again or choose to pay the driver at pickup.',
@@ -155,10 +255,10 @@ const TRANSLATIONS = {
       { id: 'TRANSY VIP', name: 'TRANSY VIP', desc: 'Executive / Airports', base: 14.0, perMile: 3.1, perMin: 0.45, eta: '8 min' }
     ],
     statuses: {
-      pending: { title: 'Looking for an available driver...', badge: 'Searching driver', color: 'text-amber-400 bg-amber-500/20' },
-      accepted: { title: 'Driver assigned! On the way to pick you up', badge: 'Driver assigned', color: 'text-emerald-400 bg-emerald-500/20' },
-      in_progress: { title: 'Ride in progress to your destination', badge: 'In Transit', color: 'text-sky-400 bg-sky-500/20' },
-      completed: { title: 'Ride completed. Thank you for riding with Transy!', badge: 'Completed', color: 'text-slate-300 bg-slate-700' }
+      pending: { title: 'Buscando conductor disponible...', badge: 'Buscando conductor', color: 'text-amber-400 bg-amber-500/20' },
+      accepted: { title: '¡Conductor asignado! En camino a recogerte', badge: 'Conductor asignado', color: 'text-emerald-400 bg-emerald-500/20' },
+      in_progress: { title: 'Viaje en curso hacia tu destino', badge: 'En ruta', color: 'text-sky-400 bg-sky-500/20' },
+      completed: { title: 'Viaje finalizado. ¡Gracias por viajar con Transy!', badge: 'Completado', color: 'text-slate-300 bg-slate-700' }
     }
   }
 };
@@ -188,11 +288,153 @@ export default function App() {
     localStorage.setItem('transy_lang', newLang);
   };
 
+  // Sesión y cuenta rápida del pasajero
+  const [session, setSession] = useState(null);
+  const [authLoading, setAuthLoading] = useState(true);
+  const [authMode, setAuthMode] = useState('login'); // 'login' | 'signup'
+  const [authCountry, setAuthCountry] = useState('1');
+  const [authIdentifier, setAuthIdentifier] = useState('');
+  const [authPassword, setAuthPassword] = useState('');
+  const [authConfirmPassword, setAuthConfirmPassword] = useState('');
+  const [showAuthPassword, setShowAuthPassword] = useState(false);
+  const [showAuthConfirm, setShowAuthConfirm] = useState(false);
+  const [regFullName, setRegFullName] = useState('');
+  const [regPhone, setRegPhone] = useState('');
+  const [authError, setAuthError] = useState('');
+  const [submittingAuth, setSubmittingAuth] = useState(false);
+  const [passengerProfile, setPassengerProfile] = useState(null);
+
   const [deferredPrompt, setDeferredPrompt] = useState(null);
   const [isStandalone, setIsStandalone] = useState(false);
   const [showIosGuide, setShowIosGuide] = useState(false);
 
   const isIosDevice = /iphone|ipad|ipod/i.test(navigator.userAgent || '');
+
+  useEffect(() => {
+    supabase.auth.getSession().then(({ data }) => {
+      setSession(data.session);
+      setAuthLoading(false);
+    });
+
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, newSession) => {
+      setSession(newSession);
+    });
+
+    return () => listener.subscription.unsubscribe();
+  }, []);
+
+  useEffect(() => {
+    const user = session?.user;
+    if (!user) {
+      setPassengerProfile(null);
+      return;
+    }
+
+    const meta = user.user_metadata || {};
+    const initialName = meta.full_name || '';
+    if (initialName) {
+      setPassengerProfile({
+        id: user.id,
+        full_name: initialName,
+        phone: meta.phone || '',
+        email: meta.email || user.email || ''
+      });
+      setPassengerName((prev) => prev || initialName);
+    }
+
+    supabase
+      .from('passengers')
+      .select('*')
+      .eq('id', user.id)
+      .maybeSingle()
+      .then(({ data }) => {
+        if (data) {
+          setPassengerProfile(data);
+          if (data.full_name) {
+            setPassengerName((prev) => prev || data.full_name);
+          }
+        }
+      })
+      .catch(() => {});
+  }, [session?.user?.id]);
+
+  const handlePassengerAuth = async (e) => {
+    e.preventDefault();
+    setAuthError('');
+
+    const cleanId = authIdentifier.trim();
+    if (!cleanId) {
+      setAuthError(t.identifierRequired);
+      return;
+    }
+    if (authPassword.length < 6) {
+      setAuthError(t.passwordTooShort);
+      return;
+    }
+
+    setSubmittingAuth(true);
+    try {
+      const authEmail = toPassengerAuthEmail(cleanId, authCountry);
+
+      if (authMode === 'login') {
+        const { error } = await supabase.auth.signInWithPassword({
+          email: authEmail,
+          password: authPassword
+        });
+        if (error) throw error;
+      } else {
+        if (!regFullName.trim()) {
+          throw new Error(t.nameRequired);
+        }
+        if (authPassword !== authConfirmPassword) {
+          throw new Error(t.passwordsMismatch);
+        }
+
+        const rawPhone = regPhone.trim() || (!cleanId.includes('@') ? cleanId : '');
+        const fullPhone = formatFullPhone(rawPhone, authCountry);
+        const emailVal = cleanId.includes('@') ? cleanId : '';
+        const cleanName = regFullName.trim();
+
+        const { data, error } = await supabase.auth.signUp({
+          email: authEmail,
+          password: authPassword,
+          options: {
+            data: {
+              full_name: cleanName,
+              phone: fullPhone,
+              email: emailVal
+            }
+          }
+        });
+        if (error) throw error;
+
+        setPassengerName(cleanName);
+        if (data?.user) {
+          await supabase
+            .from('passengers')
+            .upsert({
+              id: data.user.id,
+              full_name: cleanName,
+              phone: fullPhone,
+              email: emailVal
+            })
+            .catch(() => {});
+        }
+      }
+    } catch (err) {
+      setAuthError(err?.message || 'Error de autenticación.');
+    } finally {
+      setSubmittingAuth(false);
+    }
+  };
+
+  const handlePassengerLogout = async () => {
+    await supabase.auth.signOut();
+    setPassengerProfile(null);
+    setPassengerName('');
+    setAuthPassword('');
+    setAuthConfirmPassword('');
+  };
 
   useEffect(() => {
     const standaloneCheck =
@@ -268,7 +510,9 @@ export default function App() {
   const [searchingField, setSearchingField] = useState(null);
   const searchTimerRef = useRef(null);
 
-  const [routeStats, setRouteStats] = useState({ miles: 9.8, minutes: 18 });
+  // Sin millas/minutos/tarifas hasta tener nombre, origen y destino con ruta calculada
+  const [routeStats, setRouteStats] = useState(null);
+  const [calculatingQuote, setCalculatingQuote] = useState(false);
   const [liveLegStats, setLiveLegStats] = useState(null);
   const [selectedTier, setSelectedTier] = useState('TRANSY X');
   const [passengerName, setPassengerName] = useState('');
@@ -284,6 +528,19 @@ export default function App() {
 
   const trackedRide = rides.find((r) => r.id === currentRideId);
 
+  const hasValidName = Boolean(passengerName.trim());
+  const hasValidPickup = hasPickupSelected || Boolean(pickupText.trim());
+  const hasValidDropoff = hasDropoffSelected || Boolean(dropoffText.trim());
+  const hasAllTripInputs = hasValidName && hasValidPickup && hasValidDropoff;
+  const hasCalculatedQuote = Boolean(
+    hasAllTripInputs &&
+      routeStats &&
+      Number.isFinite(Number(routeStats.miles)) &&
+      Number(routeStats.miles) > 0 &&
+      Number.isFinite(Number(routeStats.minutes)) &&
+      Number(routeStats.minutes) > 0
+  );
+
   useEffect(() => {
     pinAdjustModeRef.current = pinAdjustMode;
     if (mapInstance.current) {
@@ -292,7 +549,7 @@ export default function App() {
       }, 180);
       return () => clearTimeout(timer);
     }
-  }, [pinAdjustMode, currentRideId, trackedRide?.status]);
+  }, [pinAdjustMode, currentRideId, trackedRide?.status, session?.user?.id]);
 
   const fetchRides = async () => {
     const { data, error } = await supabase
@@ -309,6 +566,7 @@ export default function App() {
   };
 
   useEffect(() => {
+    if (!session?.user) return;
     fetchRides();
     const channel = supabase
       .channel('rides-realtime-passenger')
@@ -320,7 +578,7 @@ export default function App() {
     return () => {
       supabase.removeChannel(channel);
     };
-  }, []);
+  }, [session?.user?.id]);
 
   // Verificar retorno desde Stripe Checkout (Tarjeta / Apple Pay)
   useEffect(() => {
@@ -368,7 +626,7 @@ export default function App() {
             .from('rides')
             .insert([
               {
-                passenger_name: meta.passenger_name || t.defaultPassenger,
+                passenger_name: meta.passenger_name || passengerName.trim() || t.defaultPassenger,
                 pickup: meta.pickup || 'Connecticut',
                 dropoff: meta.dropoff || 'New Haven, CT',
                 pickup_lat: meta.pickup_lat ? Number(meta.pickup_lat) : null,
@@ -422,7 +680,12 @@ export default function App() {
       const data = await res.json();
       const addr = data.address || {};
       const street = [addr.house_number, addr.road].filter(Boolean).join(' ') || data.name;
-      const cityState = [addr.city || addr.town || addr.village || addr.county, addr.state_code || addr.state].filter(Boolean).join(', ');
+      const cityState = [
+        addr.city || addr.town || addr.village || addr.county,
+        addr.state_code || addr.state
+      ]
+        .filter(Boolean)
+        .join(', ');
       const label = [street, cityState].filter(Boolean).join(', ');
       if (label && (!pickupText.trim() || fillIfEmpty)) {
         setPickupText(label);
@@ -445,9 +708,13 @@ export default function App() {
   };
 
   useEffect(() => {
-    if (!mapRef.current || mapInstance.current) return;
+    if (!session?.user || !mapRef.current) return;
+    if (mapInstance.current) return;
 
-    const map = L.map(mapRef.current, { zoomControl: false, attributionControl: false }).setView([pickupCoords.lat, pickupCoords.lng], 13);
+    const map = L.map(mapRef.current, { zoomControl: false, attributionControl: false }).setView(
+      [pickupCoords.lat, pickupCoords.lng],
+      13
+    );
     L.tileLayer(
       'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',
       { maxZoom: 16 }
@@ -465,9 +732,11 @@ export default function App() {
       map.remove();
       mapInstance.current = null;
     };
-  }, []);
+  }, [session?.user?.id]);
 
   useEffect(() => {
+    if (!session?.user) return;
+
     const pickupPinIcon = L.divIcon({
       className: '',
       html: '<div class="transy-pin-pickup"></div>',
@@ -496,6 +765,7 @@ export default function App() {
         trackedRide && (trackedRide.status === 'accepted' || trackedRide.status === 'in_progress');
 
       if (isLiveStage) {
+        setCalculatingQuote(false);
         const pLat = Number(trackedRide.pickup_lat ?? pickupCoords.lat);
         const pLng = Number(trackedRide.pickup_lng ?? pickupCoords.lng);
         const dLat = Number(trackedRide.dropoff_lat ?? dropoffCoords.lat);
@@ -591,11 +861,11 @@ export default function App() {
       setLiveLegStats(null);
       lastFittedStageRef.current = '';
 
-      const hasBothEndpoints =
-        (hasPickupSelected || Boolean(pickupText.trim())) &&
-        (hasDropoffSelected || Boolean(dropoffText.trim()));
+      const hasBothEndpoints = hasValidPickup && hasValidDropoff;
 
       if (!hasBothEndpoints) {
+        setRouteStats(null);
+        setCalculatingQuote(false);
         lastBoundsRef.current = null;
         if (mapInstance.current && layerGroup.current) {
           layerGroup.current.clearLayers();
@@ -613,6 +883,8 @@ export default function App() {
         }
         return;
       }
+
+      setCalculatingQuote(true);
 
       try {
         const url = `https://router.project-osrm.org/route/v1/driving/${pickupCoords.lng},${pickupCoords.lat};${dropoffCoords.lng},${dropoffCoords.lat}?overview=full&geometries=geojson`;
@@ -666,6 +938,9 @@ export default function App() {
         }
       } catch (err) {
         console.error('Error calculando ruta:', err);
+        setRouteStats(null);
+      } finally {
+        if (!cancelled) setCalculatingQuote(false);
       }
     };
 
@@ -674,12 +949,15 @@ export default function App() {
       cancelled = true;
     };
   }, [
+    session?.user?.id,
     pickupCoords,
     dropoffCoords,
     pickupText,
     dropoffText,
     hasPickupSelected,
     hasDropoffSelected,
+    hasValidPickup,
+    hasValidDropoff,
     trackedRide?.id,
     trackedRide?.status,
     trackedRide?.driver_lat,
@@ -729,13 +1007,21 @@ export default function App() {
           const coords = f.geometry?.coordinates || [];
           const lng = Number(coords[0]);
           const lat = Number(coords[1]);
-          const baseStreet = props.name || [props.housenumber, props.street].filter(Boolean).join(' ') || props.city || typedTrimmed;
+          const baseStreet =
+            props.name ||
+            [props.housenumber, props.street].filter(Boolean).join(' ') ||
+            props.city ||
+            typedTrimmed;
           const area = [props.city || props.county, props.state].filter(Boolean).join(', ');
           const hasUserNumber = /^\d+/.test(typedTrimmed);
           const userPrefix = hasUserNumber ? typedTrimmed.split(/\s+/)[0] : '';
           const startsWithNum = /^\d+/.test(baseStreet);
-          const finalStreet = hasUserNumber && !startsWithNum ? `${userPrefix} ${baseStreet}` : baseStreet;
-          const fullLabel = area && !finalStreet.toLowerCase().includes(area.toLowerCase()) ? `${finalStreet}, ${area}` : finalStreet;
+          const finalStreet =
+            hasUserNumber && !startsWithNum ? `${userPrefix} ${baseStreet}` : baseStreet;
+          const fullLabel =
+            area && !finalStreet.toLowerCase().includes(area.toLowerCase())
+              ? `${finalStreet}, ${area}`
+              : finalStreet;
 
           return {
             title: finalStreet,
@@ -820,8 +1106,12 @@ export default function App() {
       const hasUserNumber = /^\d+/.test(typedTrimmed);
       const userPrefix = hasUserNumber ? typedTrimmed.split(/\s+/)[0] : '';
       const startsWithNum = /^\d+/.test(streetName);
-      const finalStreet = hasUserNumber && !startsWithNum ? `${userPrefix} ${streetName}` : streetName;
-      const fullLabel = area && !finalStreet.toLowerCase().includes(area.toLowerCase()) ? `${finalStreet}, ${area}` : finalStreet;
+      const finalStreet =
+        hasUserNumber && !startsWithNum ? `${userPrefix} ${streetName}` : streetName;
+      const fullLabel =
+        area && !finalStreet.toLowerCase().includes(area.toLowerCase())
+          ? `${finalStreet}, ${area}`
+          : finalStreet;
 
       return {
         title: finalStreet,
@@ -859,9 +1149,10 @@ export default function App() {
 
         if (results.length === 0) {
           const withoutNum = typedTrimmed.replace(/^\d+\s+/, '').trim();
-          const fallbackQuery = withoutNum.length >= 3 && withoutNum !== typedTrimmed
-            ? `${withoutNum}, CT`
-            : `${typedTrimmed}, CT`;
+          const fallbackQuery =
+            withoutNum.length >= 3 && withoutNum !== typedTrimmed
+              ? `${withoutNum}, CT`
+              : `${typedTrimmed}, CT`;
           results = await queryNominatim(fallbackQuery, true);
         }
 
@@ -897,12 +1188,21 @@ export default function App() {
         setHasPickupSelected(true);
         setPickupSuggestions([]);
         try {
-          const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}`);
+          const res = await fetch(
+            `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}`
+          );
           const data = await res.json();
           const addr = data.address || {};
           const street = [addr.house_number, addr.road].filter(Boolean).join(' ') || data.name;
-          const cityState = [addr.city || addr.town || addr.village || addr.county, addr.state_code || addr.state].filter(Boolean).join(', ');
-          const label = [street, cityState].filter(Boolean).join(', ') || `GPS (${lat.toFixed(4)}, ${lng.toFixed(4)})`;
+          const cityState = [
+            addr.city || addr.town || addr.village || addr.county,
+            addr.state_code || addr.state
+          ]
+            .filter(Boolean)
+            .join(', ');
+          const label =
+            [street, cityState].filter(Boolean).join(', ') ||
+            `GPS (${lat.toFixed(4)}, ${lng.toFixed(4)})`;
           setPickupText(label);
         } catch {
           setPickupText(`GPS (${lat.toFixed(4)}, ${lng.toFixed(4)})`);
@@ -918,6 +1218,7 @@ export default function App() {
   };
 
   const calculatePrice = (tier) => {
+    if (!hasCalculatedQuote) return null;
     const raw = tier.base + routeStats.miles * tier.perMile + routeStats.minutes * tier.perMin;
     return raw.toFixed(2);
   };
@@ -928,8 +1229,17 @@ export default function App() {
   };
 
   const handleRequestRide = async () => {
-    const basePickup = pickupText.trim() || `Pin (${pickupCoords.lat.toFixed(4)}, ${pickupCoords.lng.toFixed(4)})`;
-    const finalDropoff = dropoffText.trim() || 'New Haven, CT';
+    const cleanName = passengerName.trim();
+    const basePickup =
+      pickupText.trim() ||
+      (hasPickupSelected ? `Pin (${pickupCoords.lat.toFixed(4)}, ${pickupCoords.lng.toFixed(4)})` : '');
+    const finalDropoff = dropoffText.trim();
+
+    if (!cleanName || !basePickup || !finalDropoff) {
+      setDbError(t.quotePendingHint);
+      return;
+    }
+
     const whenLabel = formatScheduleText(isScheduled, scheduledDate, scheduledTime);
     const storedPickup = isScheduled ? `${basePickup} [${whenLabel}]` : basePickup;
 
@@ -944,14 +1254,22 @@ export default function App() {
       const p = await geocodeExactText(basePickup, 'pickup');
       if (p) resolvedPickup = p;
     }
-    if (dropoffText.trim()) {
+    if (finalDropoff) {
       const d = await geocodeExactText(finalDropoff, 'dropoff');
       if (d) resolvedDropoff = d;
     }
 
+    const activeRoute =
+      routeStats && Number(routeStats.miles) > 0
+        ? routeStats
+        : { miles: 9.8, minutes: 18 };
+
     const tierObj = t.tiers.find((item) => item.id === selectedTier) || t.tiers[0];
-    const fare = parseFloat(calculatePrice(tierObj));
-    const finalName = passengerName.trim() || t.defaultPassenger;
+    const fare = +(
+      tierObj.base +
+      activeRoute.miles * tierObj.perMile +
+      activeRoute.minutes * tierObj.perMin
+    ).toFixed(2);
 
     if (paymentMode === 'online') {
       try {
@@ -959,15 +1277,15 @@ export default function App() {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            passenger_name: finalName,
+            passenger_name: cleanName,
             pickup: storedPickup,
             dropoff: finalDropoff,
             pickup_lat: resolvedPickup.lat,
             pickup_lng: resolvedPickup.lng,
             dropoff_lat: resolvedDropoff.lat,
             dropoff_lng: resolvedDropoff.lng,
-            distance_miles: routeStats.miles,
-            duration_min: routeStats.minutes,
+            distance_miles: activeRoute.miles,
+            duration_min: activeRoute.minutes,
             service_type: tierObj.name,
             fare,
             when_label: whenLabel
@@ -992,15 +1310,15 @@ export default function App() {
       .from('rides')
       .insert([
         {
-          passenger_name: finalName,
+          passenger_name: cleanName,
           pickup: storedPickup,
           dropoff: finalDropoff,
           pickup_lat: resolvedPickup.lat,
           pickup_lng: resolvedPickup.lng,
           dropoff_lat: resolvedDropoff.lat,
           dropoff_lng: resolvedDropoff.lng,
-          distance_miles: routeStats.miles,
-          duration_min: routeStats.minutes,
+          distance_miles: activeRoute.miles,
+          duration_min: activeRoute.minutes,
           service_type: tierObj.name,
           fare,
           status: 'pending',
@@ -1039,7 +1357,8 @@ export default function App() {
     handleDismissTrackedRide();
   };
 
-  const hasAssignedDriver = trackedRide && (trackedRide.status === 'accepted' || trackedRide.status === 'in_progress');
+  const hasAssignedDriver =
+    trackedRide && (trackedRide.status === 'accepted' || trackedRide.status === 'in_progress');
   const outboundMessage = trackedRide
     ? t.smsTemplate(
         trackedRide.passenger_name,
@@ -1058,21 +1377,251 @@ export default function App() {
 
   const showInstallButton = !isStandalone && (Boolean(deferredPrompt) || isIosDevice);
 
+  if (authLoading) {
+    return (
+      <div className="min-h-screen bg-slate-950 flex items-center justify-center text-slate-400 text-sm">
+        {t.authLoadingText}
+      </div>
+    );
+  }
+
+  if (!session?.user) {
+    const passwordsMismatch =
+      authMode === 'signup' &&
+      authConfirmPassword.length > 0 &&
+      authPassword !== authConfirmPassword;
+
+    return (
+      <div className="min-h-screen bg-slate-950 flex items-center justify-center p-4">
+        <div className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-2xl space-y-5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-emerald-500 flex items-center justify-center font-black text-slate-950 text-lg">
+                T
+              </div>
+              <div>
+                <h1 className="text-base font-bold tracking-wider text-white leading-none">TRANSY</h1>
+                <p className="text-xs text-slate-400 mt-1">{t.authSubtitle}</p>
+              </div>
+            </div>
+
+            <div className="flex bg-slate-950 p-0.5 rounded-lg border border-slate-800 text-[11px] font-bold">
+              <button
+                type="button"
+                onClick={() => changeLang('en')}
+                className={`px-2 py-1 rounded-md transition ${
+                  lang === 'en' ? 'bg-slate-700 text-white' : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                EN
+              </button>
+              <button
+                type="button"
+                onClick={() => changeLang('es')}
+                className={`px-2 py-1 rounded-md transition ${
+                  lang === 'es' ? 'bg-slate-700 text-white' : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                ES
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2 bg-slate-950 p-1 rounded-xl border border-slate-800">
+            <button
+              type="button"
+              onClick={() => {
+                setAuthMode('login');
+                setAuthError('');
+                setAuthConfirmPassword('');
+              }}
+              className={`py-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition ${
+                authMode === 'login'
+                  ? 'bg-emerald-500 text-slate-950'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              <LogIn className="w-3.5 h-3.5" />
+              {t.loginTab}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setAuthMode('signup');
+                setAuthError('');
+              }}
+              className={`py-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition ${
+                authMode === 'signup'
+                  ? 'bg-emerald-500 text-slate-950'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              <UserPlus className="w-3.5 h-3.5" />
+              {t.signupTab}
+            </button>
+          </div>
+
+          <form onSubmit={handlePassengerAuth} className="space-y-3.5">
+            {authMode === 'signup' && (
+              <>
+                <div>
+                  <label className="block text-xs text-slate-400 mb-1">{t.fullNameLabel}</label>
+                  <input
+                    type="text"
+                    required
+                    value={regFullName}
+                    onChange={(e) => setRegFullName(e.target.value)}
+                    placeholder={t.fullNamePlaceholder}
+                    className="w-full bg-slate-950 border border-slate-800 focus:border-emerald-500 rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs text-slate-400 mb-1">{t.phoneOptionalLabel}</label>
+                  <div className="flex gap-2">
+                    <select
+                      value={authCountry}
+                      onChange={(e) => setAuthCountry(e.target.value)}
+                      className="bg-slate-950 border border-slate-800 focus:border-emerald-500 rounded-xl px-2.5 py-2.5 text-xs text-white outline-none shrink-0"
+                    >
+                      {COUNTRY_CODES.map((c) => (
+                        <option key={c.code} value={c.code}>
+                          {c.label}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      type="tel"
+                      value={regPhone}
+                      onChange={(e) => setRegPhone(e.target.value)}
+                      placeholder="2035550199"
+                      className="w-full bg-slate-950 border border-slate-800 focus:border-emerald-500 rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
+                    />
+                  </div>
+                </div>
+              </>
+            )}
+
+            <div>
+              <label className="block text-xs text-slate-400 mb-1">{t.identifierLabel}</label>
+              <div className="flex gap-2">
+                {!authIdentifier.includes('@') && (
+                  <select
+                    value={authCountry}
+                    onChange={(e) => setAuthCountry(e.target.value)}
+                    className="bg-slate-950 border border-slate-800 focus:border-emerald-500 rounded-xl px-2.5 py-2.5 text-xs text-white outline-none shrink-0"
+                  >
+                    {COUNTRY_CODES.map((c) => (
+                      <option key={c.code} value={c.code}>
+                        {c.label}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                <input
+                  type="text"
+                  required
+                  value={authIdentifier}
+                  onChange={(e) => setAuthIdentifier(e.target.value)}
+                  placeholder={t.identifierPlaceholder}
+                  className="w-full bg-slate-950 border border-slate-800 focus:border-emerald-500 rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs text-slate-400 mb-1">{t.passwordLabel}</label>
+              <div className="relative">
+                <input
+                  type={showAuthPassword ? 'text' : 'password'}
+                  required
+                  minLength={6}
+                  value={authPassword}
+                  onChange={(e) => setAuthPassword(e.target.value)}
+                  placeholder={t.passwordPlaceholder}
+                  className="w-full bg-slate-950 border border-slate-800 focus:border-emerald-500 rounded-xl pl-3.5 pr-11 py-2.5 text-sm text-white outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowAuthPassword(!showAuthPassword)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-200 transition"
+                >
+                  {showAuthPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+            </div>
+
+            {authMode === 'signup' && (
+              <div>
+                <label className="block text-xs text-slate-400 mb-1">{t.confirmPasswordLabel}</label>
+                <div className="relative">
+                  <input
+                    type={showAuthConfirm ? 'text' : 'password'}
+                    required
+                    minLength={6}
+                    value={authConfirmPassword}
+                    onChange={(e) => setAuthConfirmPassword(e.target.value)}
+                    placeholder={t.confirmPasswordPlaceholder}
+                    className={`w-full bg-slate-950 border rounded-xl pl-3.5 pr-11 py-2.5 text-sm text-white outline-none ${
+                      passwordsMismatch
+                        ? 'border-rose-500 focus:border-rose-500'
+                        : 'border-slate-800 focus:border-emerald-500'
+                    }`}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowAuthConfirm(!showAuthConfirm)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-200 transition"
+                  >
+                    {showAuthConfirm ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+                {passwordsMismatch && (
+                  <p className="text-[11px] text-rose-400 mt-1">{t.passwordsMismatch}</p>
+                )}
+              </div>
+            )}
+
+            {authError && (
+              <p className="text-xs text-rose-400 bg-rose-950/50 border border-rose-500/30 p-2.5 rounded-xl">
+                {authError}
+              </p>
+            )}
+
+            <button
+              type="submit"
+              disabled={submittingAuth || passwordsMismatch}
+              className="w-full bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 font-bold py-3 rounded-xl transition text-sm"
+            >
+              {submittingAuth
+                ? t.processingAuth
+                : authMode === 'login'
+                ? t.loginBtn
+                : t.signupBtn}
+            </button>
+          </form>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-screen w-full overflow-x-hidden bg-slate-950 text-slate-100 font-sans pb-12">
       <header className="sticky top-0 z-30 bg-slate-900/95 backdrop-blur border-b border-slate-800 px-4 py-3">
         <div className="max-w-xl mx-auto flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5 select-none">
-            <div className="w-9 h-9 rounded-xl bg-emerald-500 flex items-center justify-center font-black text-slate-950 text-lg">
+          <div className="flex items-center gap-2.5 select-none min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-emerald-500 flex items-center justify-center font-black text-slate-950 text-lg shrink-0">
               T
             </div>
-            <div>
-              <h1 className="font-bold tracking-wider text-base leading-none">TRANSY</h1>
-              <span className="text-[11px] text-emerald-400 font-medium">{t.subtitle}</span>
+            <div className="min-w-0">
+              <h1 className="font-bold tracking-wider text-base leading-none truncate">TRANSY</h1>
+              <span className="text-[11px] text-emerald-400 font-medium truncate block">
+                {passengerProfile?.full_name || t.subtitle}
+              </span>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 shrink-0">
             {showInstallButton && (
               <button
                 type="button"
@@ -1087,17 +1636,30 @@ export default function App() {
             <div className="flex bg-slate-950 p-0.5 rounded-lg border border-slate-800 text-[11px] font-bold">
               <button
                 onClick={() => changeLang('en')}
-                className={`px-2 py-1 rounded-md transition ${lang === 'en' ? 'bg-slate-700 text-white' : 'text-slate-400 hover:text-white'}`}
+                className={`px-2 py-1 rounded-md transition ${
+                  lang === 'en' ? 'bg-slate-700 text-white' : 'text-slate-400 hover:text-white'
+                }`}
               >
                 EN
               </button>
               <button
                 onClick={() => changeLang('es')}
-                className={`px-2 py-1 rounded-md transition ${lang === 'es' ? 'bg-slate-700 text-white' : 'text-slate-400 hover:text-white'}`}
+                className={`px-2 py-1 rounded-md transition ${
+                  lang === 'es' ? 'bg-slate-700 text-white' : 'text-slate-400 hover:text-white'
+                }`}
               >
                 ES
               </button>
             </div>
+
+            <button
+              type="button"
+              onClick={handlePassengerLogout}
+              title={t.logoutTitle}
+              className="p-2 rounded-lg bg-slate-950 hover:bg-rose-950/60 border border-slate-800 text-slate-400 hover:text-rose-300 transition"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+            </button>
           </div>
         </div>
       </header>
@@ -1144,7 +1706,10 @@ export default function App() {
         <div className="max-w-xl mx-auto mt-4 px-4">
           <div className="bg-amber-950/80 border border-amber-500/50 text-amber-200 p-3 rounded-xl text-xs flex items-center justify-between gap-2">
             <span>{paymentNotice}</span>
-            <button onClick={() => setPaymentNotice(null)} className="text-amber-300 hover:text-white">
+            <button
+              onClick={() => setPaymentNotice(null)}
+              className="text-amber-300 hover:text-white"
+            >
               <X className="w-4 h-4" />
             </button>
           </div>
@@ -1165,9 +1730,7 @@ export default function App() {
           <div
             style={{ height: '224px' }}
             className={`relative rounded-2xl overflow-hidden border shadow-xl bg-slate-950 transition-colors duration-200 ${
-              pinAdjustMode || hasAssignedDriver
-                ? 'border-emerald-500/70'
-                : 'border-slate-800'
+              pinAdjustMode || hasAssignedDriver ? 'border-emerald-500/70' : 'border-slate-800'
             }`}
           >
             <div ref={mapRef} className="w-full h-full z-10" />
@@ -1213,7 +1776,11 @@ export default function App() {
                       : 'bg-slate-900/90 hover:bg-slate-800 text-white border-slate-700'
                   }`}
                 >
-                  {pinAdjustMode ? <Check className="w-3.5 h-3.5" /> : <Move className="w-3.5 h-3.5" />}
+                  {pinAdjustMode ? (
+                    <Check className="w-3.5 h-3.5" />
+                  ) : (
+                    <Move className="w-3.5 h-3.5" />
+                  )}
                   {pinAdjustMode ? t.pinModeActive : t.pinModeBtn}
                 </button>
 
@@ -1238,7 +1805,11 @@ export default function App() {
           <div className="bg-slate-900 border border-emerald-500/50 rounded-2xl p-5 space-y-4 shadow-2xl">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 flex-wrap">
-                <span className={`text-xs font-bold px-3 py-1 rounded-full ${t.statuses[trackedRide.status]?.color || 'bg-slate-800 text-white'}`}>
+                <span
+                  className={`text-xs font-bold px-3 py-1 rounded-full ${
+                    t.statuses[trackedRide.status]?.color || 'bg-slate-800 text-white'
+                  }`}
+                >
                   {t.statuses[trackedRide.status]?.badge || trackedRide.status}
                 </span>
                 {trackedRide.payment_status === 'paid' ? (
@@ -1251,7 +1822,9 @@ export default function App() {
                   </span>
                 )}
               </div>
-              <span className="text-lg font-black text-white">$ {Number(trackedRide.fare).toFixed(2)}</span>
+              <span className="text-lg font-black text-white">
+                $ {Number(trackedRide.fare).toFixed(2)}
+              </span>
             </div>
 
             <div>
@@ -1269,76 +1842,91 @@ export default function App() {
             <div className="space-y-2 text-xs bg-slate-950 p-3.5 rounded-xl border border-slate-800">
               <div className="flex items-start gap-2">
                 <Clock className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                <span><strong>{t.whenWord}:</strong> {rideScheduleMeta[trackedRide.id] || t.nowValue}</span>
+                <span>
+                  <strong>{t.whenWord}:</strong> {rideScheduleMeta[trackedRide.id] || t.nowValue}
+                </span>
               </div>
               <div className="flex items-start gap-2">
                 <MapPin className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                <span><strong>{t.originWord}:</strong> {trackedRide.pickup}</span>
+                <span>
+                  <strong>{t.originWord}:</strong> {trackedRide.pickup}
+                </span>
               </div>
               <div className="flex items-start gap-2">
                 <Navigation className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
-                <span><strong>{t.dropoffWord}:</strong> {trackedRide.dropoff}</span>
+                <span>
+                  <strong>{t.dropoffWord}:</strong> {trackedRide.dropoff}
+                </span>
               </div>
             </div>
 
-            {hasAssignedDriver && (() => {
-              const assignedPhoto = trackedRide?.driver_photo || DRIVER_PROFILE?.photoUrl || '';
-              const assignedName = trackedRide?.driver_name || DRIVER_PROFILE?.name || 'Conductor Transy';
-              const assignedVehicle = trackedRide?.driver_vehicle || DRIVER_PROFILE?.vehicle || 'Vehículo Transy';
-              const assignedPlate = trackedRide?.driver_plate || 'CT';
-              const rawPhone = String(trackedRide?.driver_phone || DRIVER_PHONE || '').replace(/\D/g, '');
-              const assignedPhone = rawPhone.length === 10 ? `1${rawPhone}` : rawPhone;
+            {hasAssignedDriver &&
+              (() => {
+                const assignedPhoto = trackedRide?.driver_photo || DRIVER_PROFILE?.photoUrl || '';
+                const assignedName =
+                  trackedRide?.driver_name || DRIVER_PROFILE?.name || 'Conductor Transy';
+                const assignedVehicle =
+                  trackedRide?.driver_vehicle || DRIVER_PROFILE?.vehicle || 'Vehículo Transy';
+                const assignedPlate = trackedRide?.driver_plate || 'CT';
+                const rawPhone = String(
+                  trackedRide?.driver_phone || DRIVER_PHONE || ''
+                ).replace(/\D/g, '');
+                const assignedPhone = rawPhone.length === 10 ? `1${rawPhone}` : rawPhone;
 
-              return (
-                <div className="space-y-3 mt-3">
-                  <div className="flex items-center gap-3 bg-slate-900/95 border border-emerald-500/35 rounded-2xl p-3.5 shadow-lg">
-                    {assignedPhoto ? (
-                      <img
-                        src={assignedPhoto}
-                        alt={assignedName}
-                        className="w-12 h-12 rounded-full object-cover border-2 border-emerald-400 shrink-0"
-                      />
-                    ) : (
-                      <div className="w-12 h-12 rounded-full bg-emerald-500/20 border border-emerald-400/40 flex items-center justify-center text-emerald-300 font-bold text-sm shrink-0">
-                        {driverInitials || assignedName.slice(0, 2).toUpperCase()}
+                return (
+                  <div className="space-y-3 mt-3">
+                    <div className="flex items-center gap-3 bg-slate-900/95 border border-emerald-500/35 rounded-2xl p-3.5 shadow-lg">
+                      {assignedPhoto ? (
+                        <img
+                          src={assignedPhoto}
+                          alt={assignedName}
+                          className="w-12 h-12 rounded-full object-cover border-2 border-emerald-400 shrink-0"
+                        />
+                      ) : (
+                        <div className="w-12 h-12 rounded-full bg-emerald-500/20 border border-emerald-400/40 flex items-center justify-center text-emerald-300 font-bold text-sm shrink-0">
+                          {driverInitials || assignedName.slice(0, 2).toUpperCase()}
+                        </div>
+                      )}
+
+                      <div className="min-w-0 flex-1">
+                        <p className="text-[10px] uppercase tracking-wider text-emerald-400 font-bold">
+                          {t?.driverCardLabel || 'Conductor asignado'}
+                        </p>
+                        <p className="text-sm font-bold text-white truncate">{assignedName}</p>
+                        <p className="text-xs text-slate-300 truncate">
+                          {assignedVehicle} •{' '}
+                          <span className="font-bold text-amber-300 tracking-wide">
+                            {assignedPlate}
+                          </span>
+                        </p>
+                      </div>
+                    </div>
+
+                    {assignedPhone && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <a
+                          href={`sms:${assignedPhone}&body=${encodeURIComponent(outboundMessage)}`}
+                          className="bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold py-3 rounded-xl text-xs flex items-center justify-center gap-2 transition"
+                        >
+                          <MessageSquare className="w-4 h-4" />
+                          {t?.smsBtn || 'SMS'}
+                        </a>
+                        <a
+                          href={`https://wa.me/${assignedPhone}?text=${encodeURIComponent(
+                            outboundMessage
+                          )}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="bg-slate-800 hover:bg-slate-700 text-emerald-400 border border-emerald-500/30 font-bold py-3 rounded-xl text-xs flex items-center justify-center gap-2 transition"
+                        >
+                          <MessageCircle className="w-4 h-4" />
+                          {t?.whatsappBtn || 'WhatsApp'}
+                        </a>
                       </div>
                     )}
-
-                    <div className="min-w-0 flex-1">
-                      <p className="text-[10px] uppercase tracking-wider text-emerald-400 font-bold">
-                        {t?.driverCardLabel || 'Conductor asignado'}
-                      </p>
-                      <p className="text-sm font-bold text-white truncate">{assignedName}</p>
-                      <p className="text-xs text-slate-300 truncate">
-                        {assignedVehicle} •{' '}
-                        <span className="font-bold text-amber-300 tracking-wide">{assignedPlate}</span>
-                      </p>
-                    </div>
                   </div>
-
-                  {assignedPhone && (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                      <a
-                        href={`sms:${assignedPhone}&body=${encodeURIComponent(outboundMessage)}`}
-                        className="bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold py-3 rounded-xl text-xs flex items-center justify-center gap-2 transition"
-                      >
-                        <MessageSquare className="w-4 h-4" />
-                        {t?.smsBtn || 'SMS'}
-                      </a>
-                      <a
-                        href={`https://wa.me/${assignedPhone}?text=${encodeURIComponent(outboundMessage)}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="bg-slate-800 hover:bg-slate-700 text-emerald-400 border border-emerald-500/30 font-bold py-3 rounded-xl text-xs flex items-center justify-center gap-2 transition"
-                      >
-                        <MessageCircle className="w-4 h-4" />
-                        {t?.whatsappBtn || 'WhatsApp'}
-                      </a>
-                    </div>
-                  )}
-                </div>
-              );
-            })()}
+                );
+              })()}
 
             {trackedRide.status === 'completed' || trackedRide.status === 'cancelled' ? (
               <button
@@ -1358,9 +1946,19 @@ export default function App() {
           </div>
         ) : (
           <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3 shadow-xl">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold tracking-widest text-emerald-400 uppercase">{t.expressHeader}</span>
-              <span className="text-xs text-slate-400">{routeStats.miles} mi • {routeStats.minutes} min</span>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-bold tracking-widest text-emerald-400 uppercase">
+                {t.expressHeader}
+              </span>
+              {hasCalculatedQuote ? (
+                <span className="text-xs text-slate-300 font-semibold">
+                  {routeStats.miles} mi • {routeStats.minutes} min
+                </span>
+              ) : (
+                <span className="text-[11px] text-slate-400">
+                  {calculatingQuote ? t.calculatingRoute : ''}
+                </span>
+              )}
             </div>
 
             <div className="grid grid-cols-2 gap-2 bg-slate-950 p-1 rounded-xl border border-slate-800">
@@ -1368,7 +1966,9 @@ export default function App() {
                 type="button"
                 onClick={() => setIsScheduled(false)}
                 className={`py-2 rounded-lg text-xs font-semibold transition flex items-center justify-center gap-1.5 ${
-                  !isScheduled ? 'bg-emerald-500 text-slate-950 font-bold' : 'text-slate-400 hover:text-white'
+                  !isScheduled
+                    ? 'bg-emerald-500 text-slate-950 font-bold'
+                    : 'text-slate-400 hover:text-white'
                 }`}
               >
                 <Clock className="w-3.5 h-3.5" />
@@ -1378,7 +1978,9 @@ export default function App() {
                 type="button"
                 onClick={() => setIsScheduled(true)}
                 className={`py-2 rounded-lg text-xs font-semibold transition flex items-center justify-center gap-1.5 ${
-                  isScheduled ? 'bg-emerald-500 text-slate-950 font-bold' : 'text-slate-400 hover:text-white'
+                  isScheduled
+                    ? 'bg-emerald-500 text-slate-950 font-bold'
+                    : 'text-slate-400 hover:text-white'
                 }`}
               >
                 <Calendar className="w-3.5 h-3.5" />
@@ -1474,8 +2076,14 @@ export default function App() {
                     >
                       <MapPin className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
                       <div className="min-w-0">
-                        <div className="text-xs font-semibold text-white truncate">{item.title}</div>
-                        {item.subtitle && <div className="text-[11px] text-slate-400 truncate">{item.subtitle}</div>}
+                        <div className="text-xs font-semibold text-white truncate">
+                          {item.title}
+                        </div>
+                        {item.subtitle && (
+                          <div className="text-[11px] text-slate-400 truncate">
+                            {item.subtitle}
+                          </div>
+                        )}
                       </div>
                     </button>
                   ))}
@@ -1534,8 +2142,14 @@ export default function App() {
                     >
                       <Navigation className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
                       <div className="min-w-0">
-                        <div className="text-xs font-semibold text-white truncate">{item.title}</div>
-                        {item.subtitle && <div className="text-[11px] text-slate-400 truncate">{item.subtitle}</div>}
+                        <div className="text-xs font-semibold text-white truncate">
+                          {item.title}
+                        </div>
+                        {item.subtitle && (
+                          <div className="text-[11px] text-slate-400 truncate">
+                            {item.subtitle}
+                          </div>
+                        )}
                       </div>
                     </button>
                   ))}
@@ -1543,19 +2157,35 @@ export default function App() {
               )}
             </div>
 
-            <div className="space-y-2 pt-2">
+            {!hasCalculatedQuote && (
+              <p className="text-xs text-slate-400 bg-slate-950/70 border border-slate-800 rounded-xl px-3 py-2.5">
+                {calculatingQuote ? t.calculatingRoute : t.quotePendingHint}
+              </p>
+            )}
+
+            <div className="space-y-2 pt-1">
               {t.tiers.map((tier) => {
                 const active = selectedTier === tier.id;
+                const tierPrice = calculatePrice(tier);
                 return (
                   <button
                     key={tier.id}
+                    type="button"
                     onClick={() => setSelectedTier(tier.id)}
                     className={`w-full flex items-center justify-between p-3 rounded-xl border transition text-left ${
-                      active ? 'bg-emerald-950/40 border-emerald-500' : 'bg-slate-950/70 border-slate-800 hover:border-slate-700'
+                      active
+                        ? 'bg-emerald-950/40 border-emerald-500'
+                        : 'bg-slate-950/70 border-slate-800 hover:border-slate-700'
                     }`}
                   >
                     <div className="flex items-center gap-3">
-                      <div className={`p-2 rounded-lg ${active ? 'bg-emerald-500/20 text-emerald-400' : 'bg-slate-800 text-slate-400'}`}>
+                      <div
+                        className={`p-2 rounded-lg ${
+                          active
+                            ? 'bg-emerald-500/20 text-emerald-400'
+                            : 'bg-slate-800 text-slate-400'
+                        }`}
+                      >
                         <Car className="w-5 h-5" />
                       </div>
                       <div>
@@ -1563,10 +2193,14 @@ export default function App() {
                         <div className="text-xs text-slate-400">{tier.desc}</div>
                       </div>
                     </div>
-                    <div className="text-right">
-                      <div className="font-bold text-base text-white">$ {calculatePrice(tier)}</div>
-                      <div className="text-[11px] text-emerald-400">{isScheduled ? t.scheduledBadge : tier.eta}</div>
-                    </div>
+                    {tierPrice && (
+                      <div className="text-right">
+                        <div className="font-bold text-base text-white">$ {tierPrice}</div>
+                        <div className="text-[11px] text-emerald-400">
+                          {isScheduled ? t.scheduledBadge : tier.eta}
+                        </div>
+                      </div>
+                    )}
                   </button>
                 );
               })}
@@ -1603,14 +2237,17 @@ export default function App() {
             </div>
 
             <button
+              type="button"
               onClick={handleRequestRide}
-              disabled={loading || verifyingPayment}
-              className="w-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold py-3.5 rounded-xl transition shadow-lg shadow-emerald-500/20 text-sm"
+              disabled={loading || verifyingPayment || !hasCalculatedQuote}
+              className="w-full bg-emerald-500 hover:bg-emerald-400 disabled:opacity-45 disabled:cursor-not-allowed text-slate-950 font-bold py-3.5 rounded-xl transition shadow-lg shadow-emerald-500/20 text-sm"
             >
               {loading
                 ? paymentMode === 'online'
                   ? t.redirectingPayment
                   : t.requesting
+                : !hasCalculatedQuote
+                ? t.completeFieldsBtn
                 : paymentMode === 'online'
                 ? `${t.payAndConfirmBtn} ${selectedTier}`
                 : `${t.confirmBtn} ${selectedTier}`}
