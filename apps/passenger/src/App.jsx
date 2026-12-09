@@ -101,7 +101,7 @@ const playAlertChime = (doubleTone = false) => {
       gain.gain.exponentialRampToValueAtTime(0.18, startTime + 0.03);
       gain.gain.exponentialRampToValueAtTime(0.0001, startTime + 0.32);
       osc.connect(gain);
-      gain.connect(ctx.destination);
+      osc.connect(ctx.destination);
       osc.start(startTime);
       osc.stop(startTime + 0.34);
     });
@@ -1511,39 +1511,92 @@ export default function App() {
     setDbError(null);
     setPaymentNotice(null);
 
-    let resolvedPickup = pickupCoords;
-    let resolvedDropoff = dropoffCoords;
+    try {
+      let resolvedPickup = pickupCoords;
+      let resolvedDropoff = dropoffCoords;
 
-    if (pickupText.trim()) {
-      const p = await geocodeExactText(basePickup, 'pickup');
-      if (p) resolvedPickup = p;
-    }
-    if (finalDropoff) {
-      const d = await geocodeExactText(finalDropoff, 'dropoff');
-      if (d) resolvedDropoff = d;
-    }
+      const withTimeout = (promise, ms = 3000) =>
+        Promise.race([
+          promise,
+          new Promise((resolve) => setTimeout(() => resolve(null), ms))
+        ]);
 
-    const activeRoute =
-      routeStats && Number(routeStats.miles) > 0
-        ? routeStats
-        : { miles: 9.8, minutes: 18 };
+      if (!hasPickupSelected && pickupText.trim()) {
+        const p = await withTimeout(geocodeExactText(basePickup, 'pickup'));
+        if (p) resolvedPickup = p;
+      }
+      if (!hasDropoffSelected && finalDropoff) {
+        const d = await withTimeout(geocodeExactText(finalDropoff, 'dropoff'));
+        if (d) resolvedDropoff = d;
+      }
 
-    const tierObj = t.tiers.find((item) => item.id === selectedTier) || t.tiers[0];
-    const fare = +(
-      tierObj.base +
-      activeRoute.miles * tierObj.perMile +
-      activeRoute.minutes * tierObj.perMin
-    ).toFixed(2);
+      const activeRoute =
+        routeStats && Number(routeStats.miles) > 0
+          ? routeStats
+          : { miles: 9.8, minutes: 18 };
 
-    if (paymentMode === 'online') {
-      try {
-        const res = await fetch('/api/create-checkout-session', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            passenger_id: session?.user?.id || '',
+      const tierObj = t.tiers.find((item) => item.id === selectedTier) || t.tiers[0];
+      const fare = +(
+        tierObj.base +
+        activeRoute.miles * tierObj.perMile +
+        activeRoute.minutes * tierObj.perMin
+      ).toFixed(2);
+
+      if (paymentMode === 'online') {
+        const controller = new AbortController();
+        const fetchTimer = setTimeout(() => controller.abort(), 12000);
+
+        let res;
+        try {
+          res = await fetch('/api/create-checkout-session', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            signal: controller.signal,
+            body: JSON.stringify({
+              passenger_id: session?.user?.id || '',
+              passenger_name: cleanName,
+              passenger_phone: passengerProfile?.phone || '',
+              pickup: storedPickup,
+              dropoff: finalDropoff,
+              pickup_lat: resolvedPickup.lat,
+              pickup_lng: resolvedPickup.lng,
+              dropoff_lat: resolvedDropoff.lat,
+              dropoff_lng: resolvedDropoff.lng,
+              distance_miles: activeRoute.miles,
+              duration_min: activeRoute.minutes,
+              service_type: tierObj.name,
+              fare,
+              when_label: whenLabel
+            })
+          });
+        } finally {
+          clearTimeout(fetchTimer);
+        }
+
+        const rawText = await res.text();
+        let sessionData = {};
+        try {
+          sessionData = JSON.parse(rawText);
+        } catch {
+          throw new Error(
+            `El servidor de pagos devolvió una respuesta inválida (HTTP ${res.status}). Verifica /api/create-checkout-session en Vercel.`
+          );
+        }
+
+        if (!res.ok || !sessionData.url) {
+          throw new Error(sessionData.error || 'No se pudo iniciar el pago con Stripe.');
+        }
+
+        window.location.assign(sessionData.url);
+        return;
+      }
+
+      const { data, error } = await supabase
+        .from('rides')
+        .insert([
+          {
+            passenger_id: session?.user?.id || null,
             passenger_name: cleanName,
-            passenger_phone: passengerProfile?.phone || '',
             pickup: storedPickup,
             dropoff: finalDropoff,
             pickup_lat: resolvedPickup.lat,
@@ -1554,66 +1607,40 @@ export default function App() {
             duration_min: activeRoute.minutes,
             service_type: tierObj.name,
             fare,
-            when_label: whenLabel
-          })
-        });
+            tip: 0,
+            status: 'pending',
+            payment_status: 'unpaid',
+            payment_method: 'cash'
+          }
+        ])
+        .select()
+        .single();
 
-        const sessionData = await res.json();
-        if (!res.ok || !sessionData.url) {
-          throw new Error(sessionData.error || 'No se pudo iniciar el pago con Stripe.');
-        }
+      if (error) throw error;
 
-        window.location.href = sessionData.url;
-        return;
-      } catch (err) {
-        setLoading(false);
-        setDbError(err.message);
-        return;
+      if (data) {
+        const updatedMeta = { ...rideScheduleMeta, [data.id]: whenLabel };
+        setRideScheduleMeta(updatedMeta);
+        localStorage.setItem('transy_ride_schedule', JSON.stringify(updatedMeta));
+        setCurrentRideId(data.id);
+        localStorage.setItem('transy_active_ride', data.id);
+        setRatingStars(5);
+        setSelectedTip(0);
+        setCustomTipInput('');
+        setRatingComment('');
+        setRatingSubmittedRideId(null);
+        notifyDriversNewRide(data.id, cleanName, storedPickup, finalDropoff, fare);
+        fetchRides();
       }
-    }
-
-    const { data, error } = await supabase
-      .from('rides')
-      .insert([
-        {
-          passenger_id: session?.user?.id || null,
-          passenger_name: cleanName,
-          pickup: storedPickup,
-          dropoff: finalDropoff,
-          pickup_lat: resolvedPickup.lat,
-          pickup_lng: resolvedPickup.lng,
-          dropoff_lat: resolvedDropoff.lat,
-          dropoff_lng: resolvedDropoff.lng,
-          distance_miles: activeRoute.miles,
-          duration_min: activeRoute.minutes,
-          service_type: tierObj.name,
-          fare,
-          tip: 0,
-          status: 'pending',
-          payment_status: 'unpaid',
-          payment_method: 'cash'
-        }
-      ])
-      .select()
-      .single();
-
-    setLoading(false);
-    setPinAdjustMode(false);
-    if (error) {
-      setDbError(error.message);
-    } else if (data) {
-      const updatedMeta = { ...rideScheduleMeta, [data.id]: whenLabel };
-      setRideScheduleMeta(updatedMeta);
-      localStorage.setItem('transy_ride_schedule', JSON.stringify(updatedMeta));
-      setCurrentRideId(data.id);
-      localStorage.setItem('transy_active_ride', data.id);
-      setRatingStars(5);
-      setSelectedTip(0);
-      setCustomTipInput('');
-      setRatingComment('');
-      setRatingSubmittedRideId(null);
-      notifyDriversNewRide(data.id, cleanName, storedPickup, finalDropoff, fare);
-      fetchRides();
+    } catch (err) {
+      const msg =
+        err?.name === 'AbortError'
+          ? 'Tiempo de espera agotado al conectar con Stripe. Intenta de nuevo.'
+          : err?.message || 'Error al procesar la solicitud.';
+      setDbError(msg);
+    } finally {
+      setPinAdjustMode(false);
+      setLoading(false);
     }
   };
 
