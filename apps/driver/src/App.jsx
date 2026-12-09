@@ -29,6 +29,7 @@ import {
   Zap,
   X,
   Building2,
+  Bell,
   BellRing,
   Star
 } from 'lucide-react';
@@ -44,6 +45,7 @@ L.Icon.Default.mergeOptions({
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
+const vapidPublicKey = import.meta.env.VITE_VAPID_PUBLIC_KEY;
 const supabase = createClient(supabaseUrl, supabaseAnonKey);
 
 const DRIVER_SHARE = 0.85;
@@ -100,6 +102,9 @@ const DRIVER_TEXT = {
     gpsApprox: 'GPS aprox.',
     online: 'EN LÍNEA',
     offline: 'OFFLINE',
+    enablePushTitle: 'Activar alertas en segundo plano',
+    pushActiveBadge: 'Alertas activas',
+    pushIosHint: 'En iPhone, primero agrega esta app a tu Pantalla de Inicio para recibir notificaciones.',
     myProfileTitle: 'Perfil y Vehículo',
     uploadingPhoto: 'Subiendo foto...',
     uploadPhotoErrorPrefix: 'Error al subir foto: ',
@@ -121,9 +126,9 @@ const DRIVER_TEXT = {
     pickupToDropoff: 'Ruta total',
     navToPickup: 'Ir a recogida',
     navToDropoff: 'Ir a destino',
-    arrivedBtn: 'Ya llegué al punto',
+    goToPassengerBtn: 'Ir hasta el pasajero',
     startTripBtn: 'Iniciar Viaje',
-    completeTripBtn: 'Completar Viaje',
+    completeTripBtn: 'Terminar Viaje',
     cancelRideBtn: 'Cancelar',
     waitingRides: 'Esperando solicitudes...',
     offlineNotice: 'Estás offline. Activa EN LÍNEA para recibir viajes.',
@@ -149,7 +154,12 @@ const DRIVER_TEXT = {
     sendingPayout: 'Enviando...',
     sendNowBtn: 'Enviar Ahora',
     payoutSuccessMsg: (amt) => `¡Enviado! $${Number(amt).toFixed(2)} registrados en tu retiro.`,
-    invalidPayoutAmount: 'Ingresa un monto válido mayor a $0 y menor o igual a tu saldo disponible.'
+    invalidPayoutAmount: 'Ingresa un monto válido mayor a $0 y menor o igual a tu saldo disponible.',
+    ratePassengerTitle: 'Califica al pasajero',
+    ratePassengerSubtitle: '¿Cómo fue tu experiencia con este pasajero?',
+    passengerCommentPlaceholder: 'Nota opcional sobre el pasajero...',
+    submitPassengerRatingBtn: 'Guardar calificación',
+    skipRatingBtn: 'Omitir'
   },
   en: {
     loadingAuth: 'Loading driver account...',
@@ -191,6 +201,9 @@ const DRIVER_TEXT = {
     gpsApprox: 'GPS approx.',
     online: 'ONLINE',
     offline: 'OFFLINE',
+    enablePushTitle: 'Enable background push alerts',
+    pushActiveBadge: 'Alerts active',
+    pushIosHint: 'On iPhone, add this app to your Home Screen first to enable push notifications.',
     myProfileTitle: 'Profile & Vehicle',
     uploadingPhoto: 'Uploading photo...',
     uploadPhotoErrorPrefix: 'Photo upload error: ',
@@ -212,9 +225,9 @@ const DRIVER_TEXT = {
     pickupToDropoff: 'Total route',
     navToPickup: 'Go to pickup',
     navToDropoff: 'Go to dropoff',
-    arrivedBtn: "I've Arrived",
+    goToPassengerBtn: 'Go to Passenger',
     startTripBtn: 'Start Trip',
-    completeTripBtn: 'Complete Trip',
+    completeTripBtn: 'End Trip',
     cancelRideBtn: 'Cancel',
     waitingRides: 'Waiting for requests...',
     offlineNotice: 'You are offline. Switch to ONLINE to receive rides.',
@@ -240,8 +253,47 @@ const DRIVER_TEXT = {
     sendingPayout: 'Sending...',
     sendNowBtn: 'Cash Out Now',
     payoutSuccessMsg: (amt) => `Sent! $${Number(amt).toFixed(2)} recorded in your payout history.`,
-    invalidPayoutAmount: 'Enter a valid amount greater than $0 up to your available balance.'
+    invalidPayoutAmount: 'Enter a valid amount greater than $0 up to your available balance.',
+    ratePassengerTitle: 'Rate the passenger',
+    ratePassengerSubtitle: 'How was your trip with this passenger?',
+    passengerCommentPlaceholder: 'Optional note about passenger...',
+    submitPassengerRatingBtn: 'Save rating',
+    skipRatingBtn: 'Skip'
   }
+};
+
+function urlBase64ToUint8Array(base64String) {
+  const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const rawData = window.atob(base64);
+  const outputArray = new Uint8Array(rawData.length);
+  for (let i = 0; i < rawData.length; ++i) {
+    outputArray[i] = rawData.charCodeAt(i);
+  }
+  return outputArray;
+}
+
+const playNewRequestTone = () => {
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    [659.25, 880, 1174.66].forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.value = freq;
+      const start = ctx.currentTime + idx * 0.13;
+      gain.gain.setValueAtTime(0.001, start);
+      gain.gain.exponentialRampToValueAtTime(0.22, start + 0.03);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.35);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(start);
+      osc.stop(start + 0.36);
+    });
+    if (navigator.vibrate) navigator.vibrate([220, 100, 220]);
+  } catch {}
 };
 
 const calcDriverEarnings = (ride) => {
@@ -395,6 +447,15 @@ export default function App() {
   const [editLocalPhone, setEditLocalPhone] = useState('');
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
 
+  // Push en segundo plano
+  const [pushReady, setPushReady] = useState(false);
+
+  // Calificar al pasajero tras terminar viaje
+  const [ratingTargetRide, setRatingTargetRide] = useState(null);
+  const [passengerStars, setPassengerStars] = useState(5);
+  const [passengerNote, setPassengerNote] = useState('');
+  const [savingPassengerRating, setSavingPassengerRating] = useState(false);
+
   const [showEarningsModal, setShowEarningsModal] = useState(false);
   const [earningsPeriod, setEarningsPeriod] = useState('day');
   const [payouts, setPayouts] = useState([]);
@@ -422,6 +483,7 @@ export default function App() {
   const driverMarkerRef = useRef(null);
   const routeLayerRef = useRef(null);
   const lastRouteKeyRef = useRef('');
+  const knownPendingIdsRef = useRef(new Set());
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => {
@@ -435,6 +497,60 @@ export default function App() {
 
     return () => listener.subscription.unsubscribe();
   }, []);
+
+  // Registrar Service Worker y suscripción Web Push
+  const registerDriverPush = async (interactive = false) => {
+    try {
+      if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
+        if (interactive) alert(t.pushIosHint);
+        return;
+      }
+
+      if (Notification.permission === 'default' && !interactive) return;
+
+      const permission =
+        Notification.permission === 'granted'
+          ? 'granted'
+          : await Notification.requestPermission();
+
+      if (permission !== 'granted') return;
+
+      const reg = await navigator.serviceWorker.register('/sw.js');
+      await navigator.serviceWorker.ready;
+
+      let sub = await reg.pushManager.getSubscription();
+      if (!sub && vapidPublicKey) {
+        sub = await reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlBase64ToUint8Array(vapidPublicKey)
+        });
+      }
+
+      if (sub && session?.user?.id) {
+        const jsonSub = sub.toJSON();
+        await supabase.from('push_subscriptions').upsert(
+          {
+            user_id: session.user.id,
+            app_role: 'driver',
+            endpoint: jsonSub.endpoint,
+            p256dh: jsonSub.keys?.p256dh || '',
+            auth: jsonSub.keys?.auth || '',
+            updated_at: new Date().toISOString()
+          },
+          { onConflict: 'endpoint' }
+        );
+        setPushReady(true);
+      }
+    } catch (err) {
+      console.error('Error registrando push en driver:', err);
+    }
+  };
+
+  useEffect(() => {
+    if (session?.user?.id) {
+      registerDriverPush(false);
+    }
+  }, [session?.user?.id]);
 
   const syncPhoneEditorFields = (fullPhone) => {
     const digits = String(fullPhone || '').replace(/\D/g, '');
@@ -506,9 +622,7 @@ export default function App() {
         .select('*')
         .eq('driver_id', uid)
         .order('created_at', { ascending: false });
-      if (Array.isArray(data)) {
-        setPayouts(data);
-      }
+      if (Array.isArray(data)) setPayouts(data);
     } catch {}
   };
 
@@ -523,7 +637,17 @@ export default function App() {
       setDbError(error.message);
     } else {
       setDbError(null);
-      setRides(data || []);
+      const list = data || [];
+      // Sonido cuando entra una nueva solicitud pendiente mientras está en línea
+      const pendingList = list.filter((r) => ['pending', 'requested'].includes(r.status));
+      if (knownPendingIdsRef.current.size > 0 && isOnline) {
+        const hasNewPending = pendingList.some((r) => !knownPendingIdsRef.current.has(r.id));
+        if (hasNewPending) {
+          playNewRequestTone();
+        }
+      }
+      knownPendingIdsRef.current = new Set(pendingList.map((r) => r.id));
+      setRides(list);
     }
     setLoading(false);
   };
@@ -1136,7 +1260,25 @@ export default function App() {
     driverCoords[1],
   ]);
 
-  const updateStatus = async (id, status) => {
+  const notifyPassengerPush = (rideObj, title, body) => {
+    fetch('/api/send-push', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        target_role: 'passenger',
+        target_user_id: rideObj?.passenger_id || null,
+        title,
+        body,
+        url: '/',
+        tag: `ride-${rideObj?.id || 'active'}`
+      })
+    }).catch(() => {});
+  };
+
+  const updateStatus = async (rideObj, status) => {
+    const id = rideObj?.id;
+    if (!id) return;
+
     if (status === 'accepted' && !hasMandatoryPhotos) {
       setDbError(t.photosRequiredActive);
       setEditingProfile(true);
@@ -1173,8 +1315,40 @@ export default function App() {
     if (error) {
       setDbError(error.message);
     } else {
+      if (status === 'accepted') {
+        notifyPassengerPush(
+          rideObj,
+          'Transy • Conductor asignado',
+          `${driverProfile?.full_name || 'Tu conductor'} va en camino (${driverProfile?.vehicle || ''} • ${driverProfile?.plate || ''}).`
+        );
+      } else if (status === 'arrived') {
+        notifyPassengerPush(
+          rideObj,
+          'Transy • ¡Tu conductor llegó!',
+          `${driverProfile?.full_name || 'Tu conductor'} te espera en el punto de recogida.`
+        );
+      } else if (status === 'completed') {
+        setRatingTargetRide(rideObj);
+        setPassengerStars(5);
+        setPassengerNote('');
+      }
       fetchRides();
     }
+  };
+
+  const handleSavePassengerRating = async () => {
+    if (!ratingTargetRide?.id) return;
+    setSavingPassengerRating(true);
+    await supabase
+      .from('rides')
+      .update({
+        passenger_rating: passengerStars,
+        passenger_review_comment: passengerNote.trim() || null
+      })
+      .eq('id', ratingTargetRide.id);
+    setSavingPassengerRating(false);
+    setRatingTargetRide(null);
+    fetchRides();
   };
 
   const renderLangSwitch = () => (
@@ -1537,6 +1711,19 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => registerDriverPush(true)}
+              title={pushReady ? t.pushActiveBadge : t.enablePushTitle}
+              className={`p-2 rounded-lg border transition ${
+                pushReady
+                  ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                  : 'bg-amber-500/15 border-amber-500/40 text-amber-300 animate-pulse'
+              }`}
+            >
+              <Bell className="w-4 h-4" />
+            </button>
+
             {renderLangSwitch()}
 
             <button
@@ -1578,6 +1765,69 @@ export default function App() {
           </div>
         </div>
       </header>
+
+      {/* Modal para calificar al pasajero al terminar el viaje */}
+      {ratingTargetRide && (
+        <div
+          onClick={() => setRatingTargetRide(null)}
+          className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm bg-slate-900 border border-sky-500/40 rounded-2xl p-5 shadow-2xl space-y-4 text-center"
+          >
+            <h2 className="text-base font-bold text-white">{t.ratePassengerTitle}</h2>
+            <p className="text-xs text-slate-400">
+              {ratingTargetRide.passenger_name || t.defaultPassenger} — {t.ratePassengerSubtitle}
+            </p>
+
+            <div className="flex justify-center gap-2 py-1">
+              {[1, 2, 3, 4, 5].map((star) => (
+                <button
+                  key={star}
+                  type="button"
+                  onClick={() => setPassengerStars(star)}
+                  className="p-1 transition hover:scale-110"
+                >
+                  <Star
+                    className={`w-8 h-8 ${
+                      star <= passengerStars
+                        ? 'text-amber-400 fill-amber-400'
+                        : 'text-slate-600'
+                    }`}
+                  />
+                </button>
+              ))}
+            </div>
+
+            <input
+              type="text"
+              value={passengerNote}
+              onChange={(e) => setPassengerNote(e.target.value)}
+              placeholder={t.passengerCommentPlaceholder}
+              className="w-full bg-slate-950 border border-slate-800 focus:border-sky-500 rounded-xl px-3 py-2.5 text-xs text-white outline-none"
+            />
+
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setRatingTargetRide(null)}
+                className="py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-300"
+              >
+                {t.skipRatingBtn}
+              </button>
+              <button
+                type="button"
+                disabled={savingPassengerRating}
+                onClick={handleSavePassengerRating}
+                className="py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold"
+              >
+                {savingPassengerRating ? t.processing : t.submitPassengerRatingBtn}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <main className="max-w-2xl w-full mx-auto px-4 py-3.5 space-y-3.5 flex-1">
         {editingProfile && driverProfile && (
@@ -2032,22 +2282,23 @@ export default function App() {
               </div>
             </div>
 
+            {/* Secuencia de pasos: 1) Ir hasta el pasajero -> 2) Iniciar Viaje -> 3) Terminar Viaje */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               {activeRide.status === 'accepted' && (
                 <button
                   type="button"
-                  onClick={() => updateStatus(activeRide.id, 'arrived')}
+                  onClick={() => updateStatus(activeRide, 'arrived')}
                   className="bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold py-3 rounded-xl flex items-center justify-center gap-2 transition text-sm"
                 >
                   <BellRing className="w-4 h-4" />
-                  {t.arrivedBtn}
+                  {t.goToPassengerBtn}
                 </button>
               )}
 
               {activeRide.status === 'arrived' && (
                 <button
                   type="button"
-                  onClick={() => updateStatus(activeRide.id, 'in_progress')}
+                  onClick={() => updateStatus(activeRide, 'in_progress')}
                   className="bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold py-3 rounded-xl flex items-center justify-center gap-2 transition text-sm"
                 >
                   <Play className="w-4 h-4" />
@@ -2058,7 +2309,7 @@ export default function App() {
               {activeRide.status === 'in_progress' && (
                 <button
                   type="button"
-                  onClick={() => updateStatus(activeRide.id, 'completed')}
+                  onClick={() => updateStatus(activeRide, 'completed')}
                   className="bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold py-3 rounded-xl flex items-center justify-center gap-2 transition text-sm"
                 >
                   <Flag className="w-4 h-4" />
@@ -2068,7 +2319,7 @@ export default function App() {
 
               <button
                 type="button"
-                onClick={() => updateStatus(activeRide.id, 'cancelled')}
+                onClick={() => updateStatus(activeRide, 'cancelled')}
                 className="bg-slate-800 hover:bg-rose-950 text-slate-300 hover:text-rose-300 font-semibold py-3 rounded-xl flex items-center justify-center gap-2 transition text-sm"
               >
                 <XCircle className="w-4 h-4" />
@@ -2156,7 +2407,7 @@ export default function App() {
 
                   <button
                     type="button"
-                    onClick={() => updateStatus(ride.id, 'accepted')}
+                    onClick={() => updateStatus(ride, 'accepted')}
                     className="w-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold py-3 rounded-xl flex items-center justify-center gap-2 transition text-sm"
                   >
                     <CheckCircle2 className="w-4 h-4" />
