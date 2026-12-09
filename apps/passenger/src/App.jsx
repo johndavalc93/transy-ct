@@ -27,6 +27,7 @@ import {
   Star,
   History,
   Receipt,
+  Bell,
   BellRing,
   RotateCcw
 } from 'lucide-react';
@@ -34,12 +35,17 @@ import { supabase } from './supabaseClient';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 
+// ---------------------------------------------------------------------------
+// Configuración de Leaflet, constantes y utilidades Push
+// ---------------------------------------------------------------------------
 delete L.Icon.Default.prototype._getIconUrl;
 L.Icon.Default.mergeOptions({
   iconRetinaUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon-2x.png',
   iconUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon.png',
   shadowUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png',
 });
+
+const vapidPublicKey = import.meta.env.VITE_VAPID_PUBLIC_KEY;
 
 const DRIVER_PHONE = '12035550199';
 const DRIVER_PROFILE = {
@@ -58,6 +64,17 @@ const COUNTRY_CODES = [
   { code: '51', label: '🇵🇪 +51 (PER)' },
   { code: '34', label: '🇪🇸 +34 (ESP)' }
 ];
+
+function urlBase64ToUint8Array(base64String) {
+  const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const rawData = window.atob(base64);
+  const outputArray = new Uint8Array(rawData.length);
+  for (let i = 0; i < rawData.length; ++i) {
+    outputArray[i] = rawData.charCodeAt(i);
+  }
+  return outputArray;
+}
 
 const formatFullPhone = (rawPhone, countryCode = '1') => {
   const digits = String(rawPhone || '').replace(/\D/g, '');
@@ -94,10 +111,26 @@ const playAlertChime = (doubleTone = false) => {
   } catch {}
 };
 
+function distanceApprox(lat1, lng1, lat2, lng2) {
+  const toRad = (v) => (v * Math.PI) / 180;
+  const R = 3958.8;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+// ---------------------------------------------------------------------------
+// Diccionario EN / ES
+// ---------------------------------------------------------------------------
 const TRANSLATIONS = {
   es: {
     subtitle: 'Traslados Privados en Connecticut',
     installApp: 'Instalar App',
+    enablePushTitle: 'Activar alertas en segundo plano',
+    pushActiveBadge: 'Alertas activas',
     myTripsBtn: 'Mis Viajes',
     myTripsTitle: 'Historial y Recibos',
     noTripsYet: 'Aún no tienes viajes registrados en tu cuenta.',
@@ -218,6 +251,8 @@ const TRANSLATIONS = {
   en: {
     subtitle: 'Connecticut Private Rides',
     installApp: 'Install App',
+    enablePushTitle: 'Enable background push alerts',
+    pushActiveBadge: 'Alerts active',
     myTripsBtn: 'My Trips',
     myTripsTitle: 'Trip History & Receipts',
     noTripsYet: 'No trips recorded on your account yet.',
@@ -337,24 +372,16 @@ const TRANSLATIONS = {
   }
 };
 
-function distanceApprox(lat1, lng1, lat2, lng2) {
-  const toRad = (v) => (v * Math.PI) / 180;
-  const R = 3958.8;
-  const dLat = toRad(lat2 - lat1);
-  const dLng = toRad(lng2 - lng1);
-  const a =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
-  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-}
-
+// ---------------------------------------------------------------------------
+// Componente principal
+// ---------------------------------------------------------------------------
 export default function App() {
+  // Idioma
   const [lang, setLang] = useState(() => {
     const saved = localStorage.getItem('transy_lang');
     if (saved === 'en' || saved === 'es') return saved;
     return navigator.language?.toLowerCase().startsWith('es') ? 'es' : 'en';
   });
-
   const t = TRANSLATIONS[lang];
 
   const changeLang = (newLang) => {
@@ -378,6 +405,9 @@ export default function App() {
   const [submittingAuth, setSubmittingAuth] = useState(false);
   const [passengerProfile, setPassengerProfile] = useState(null);
 
+  // Notificaciones Push en segundo plano
+  const [passengerPushReady, setPassengerPushReady] = useState(false);
+
   // Modales: foto del conductor, historial/recibos y calificación/propina
   const [expandedDriverModal, setExpandedDriverModal] = useState(false);
   const [showHistoryModal, setShowHistoryModal] = useState(false);
@@ -390,180 +420,13 @@ export default function App() {
   const [submittingRating, setSubmittingRating] = useState(false);
   const [ratingSubmittedRideId, setRatingSubmittedRideId] = useState(null);
 
+  // Instalación PWA
   const [deferredPrompt, setDeferredPrompt] = useState(null);
   const [isStandalone, setIsStandalone] = useState(false);
   const [showIosGuide, setShowIosGuide] = useState(false);
   const isIosDevice = /iphone|ipad|ipod/i.test(navigator.userAgent || '');
 
-  useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => {
-      setSession(data.session);
-      setAuthLoading(false);
-    });
-
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, newSession) => {
-      setSession(newSession);
-    });
-
-    return () => listener.subscription.unsubscribe();
-  }, []);
-
-  useEffect(() => {
-    const user = session?.user;
-    if (!user) {
-      setPassengerProfile(null);
-      return;
-    }
-
-    const meta = user.user_metadata || {};
-    const initialName = meta.full_name || '';
-    const initialPhone = meta.phone || '';
-    const initialEmail = meta.email || user.email || '';
-
-    setPassengerProfile({
-      id: user.id,
-      full_name: initialName,
-      phone: initialPhone,
-      email: initialEmail
-    });
-    if (initialName) {
-      setPassengerName((prev) => prev || initialName);
-    }
-
-    supabase
-      .from('passengers')
-      .select('*')
-      .eq('id', user.id)
-      .maybeSingle()
-      .then(({ data }) => {
-        if (data) {
-          setPassengerProfile(data);
-          if (data.full_name) {
-            setPassengerName((prev) => prev || data.full_name);
-          }
-        }
-      })
-      .catch(() => {});
-  }, [session?.user?.id]);
-
-  const handlePassengerAuth = async (e) => {
-    e.preventDefault();
-    setAuthError('');
-
-    const cleanEmail = authEmail.trim().toLowerCase();
-    if (!cleanEmail) {
-      setAuthError(t.emailRequiredError);
-      return;
-    }
-    if (authPassword.length < 6) {
-      setAuthError(t.passwordTooShort);
-      return;
-    }
-
-    setSubmittingAuth(true);
-    try {
-      if (authMode === 'login') {
-        const { error } = await supabase.auth.signInWithPassword({
-          email: cleanEmail,
-          password: authPassword
-        });
-        if (error) throw error;
-      } else {
-        const cleanName = regFullName.trim();
-        const fullPhone = formatFullPhone(regPhone, authCountry);
-
-        if (!cleanName) throw new Error(t.nameRequired);
-        if (!fullPhone || fullPhone.replace(/\D/g, '').length < 7) {
-          throw new Error(t.phoneRequiredError);
-        }
-        if (authPassword !== authConfirmPassword) {
-          throw new Error(t.passwordsMismatch);
-        }
-
-        const { data, error } = await supabase.auth.signUp({
-          email: cleanEmail,
-          password: authPassword,
-          options: {
-            data: {
-              full_name: cleanName,
-              phone: fullPhone,
-              email: cleanEmail
-            }
-          }
-        });
-        if (error) throw error;
-
-        setPassengerName(cleanName);
-        setPassengerProfile({
-          id: data?.user?.id || '',
-          full_name: cleanName,
-          phone: fullPhone,
-          email: cleanEmail
-        });
-
-        if (data?.user) {
-          await supabase
-            .from('passengers')
-            .upsert({
-              id: data.user.id,
-              full_name: cleanName,
-              phone: fullPhone,
-              email: cleanEmail
-            })
-            .catch(() => {});
-        }
-      }
-    } catch (err) {
-      setAuthError(err?.message || 'Error de autenticación.');
-    } finally {
-      setSubmittingAuth(false);
-    }
-  };
-
-  const handlePassengerLogout = async () => {
-    await supabase.auth.signOut();
-    setPassengerProfile(null);
-    setPassengerName('');
-    setAuthPassword('');
-    setAuthConfirmPassword('');
-    setShowHistoryModal(false);
-  };
-
-  useEffect(() => {
-    const standaloneCheck =
-      window.matchMedia('(display-mode: standalone)').matches ||
-      window.navigator.standalone === true;
-    setIsStandalone(standaloneCheck);
-
-    const handleBeforeInstall = (e) => {
-      e.preventDefault();
-      setDeferredPrompt(e);
-    };
-
-    const handleAppInstalled = () => {
-      setDeferredPrompt(null);
-      setIsStandalone(true);
-    };
-
-    window.addEventListener('beforeinstallprompt', handleBeforeInstall);
-    window.addEventListener('appinstalled', handleAppInstalled);
-
-    return () => {
-      window.removeEventListener('beforeinstallprompt', handleBeforeInstall);
-      window.removeEventListener('appinstalled', handleAppInstalled);
-    };
-  }, []);
-
-  const handleInstallClick = async () => {
-    if (deferredPrompt) {
-      deferredPrompt.prompt();
-      const { outcome } = await deferredPrompt.userChoice;
-      if (outcome === 'accepted') setDeferredPrompt(null);
-      return;
-    }
-    if (isIosDevice) setShowIosGuide(true);
-  };
-
+  // Estado de viajes, cotización, direcciones y mapa
   const [rides, setRides] = useState([]);
   const [currentRideId, setCurrentRideId] = useState(
     () => localStorage.getItem('transy_active_ride') || null
@@ -619,7 +482,113 @@ export default function App() {
 
   const trackedRide = rides.find((r) => r.id === currentRideId);
 
-  // Alertas sonoras y vibración al asignar conductor ('accepted') o al llegar ('arrived')
+  // -------------------------------------------------------------------------
+  // Efectos: Sesión, perfil, Push, PWA, viajes y alertas
+  // -------------------------------------------------------------------------
+  useEffect(() => {
+    supabase.auth.getSession().then(({ data }) => {
+      setSession(data.session);
+      setAuthLoading(false);
+    });
+
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, newSession) => {
+      setSession(newSession);
+    });
+
+    return () => listener.subscription.unsubscribe();
+  }, []);
+
+  useEffect(() => {
+    const user = session?.user;
+    if (!user) {
+      setPassengerProfile(null);
+      return;
+    }
+
+    const meta = user.user_metadata || {};
+    const initialName = meta.full_name || '';
+    const initialPhone = meta.phone || '';
+    const initialEmail = meta.email || user.email || '';
+
+    setPassengerProfile({
+      id: user.id,
+      full_name: initialName,
+      phone: initialPhone,
+      email: initialEmail
+    });
+    if (initialName) {
+      setPassengerName((prev) => prev || initialName);
+    }
+
+    supabase
+      .from('passengers')
+      .select('*')
+      .eq('id', user.id)
+      .maybeSingle()
+      .then(({ data }) => {
+        if (data) {
+          setPassengerProfile(data);
+          if (data.full_name) {
+            setPassengerName((prev) => prev || data.full_name);
+          }
+        }
+      })
+      .catch(() => {});
+  }, [session?.user?.id]);
+
+  const registerPassengerPush = async (interactive = false) => {
+    try {
+      if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
+        if (interactive) setShowIosGuide(true);
+        return;
+      }
+
+      if (Notification.permission === 'default' && !interactive) return;
+
+      const permission =
+        Notification.permission === 'granted'
+          ? 'granted'
+          : await Notification.requestPermission();
+
+      if (permission !== 'granted') return;
+
+      const reg = await navigator.serviceWorker.register('/sw.js');
+      await navigator.serviceWorker.ready;
+
+      let sub = await reg.pushManager.getSubscription();
+      if (!sub && vapidPublicKey) {
+        sub = await reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlBase64ToUint8Array(vapidPublicKey)
+        });
+      }
+
+      if (sub && session?.user?.id) {
+        const jsonSub = sub.toJSON();
+        await supabase.from('push_subscriptions').upsert(
+          {
+            user_id: session.user.id,
+            app_role: 'passenger',
+            endpoint: jsonSub.endpoint,
+            p256dh: jsonSub.keys?.p256dh || '',
+            auth: jsonSub.keys?.auth || '',
+            updated_at: new Date().toISOString()
+          },
+          { onConflict: 'endpoint' }
+        );
+        setPassengerPushReady(true);
+      }
+    } catch (err) {
+      console.error('Error registrando push en pasajero:', err);
+    }
+  };
+
+  useEffect(() => {
+    if (session?.user?.id) {
+      registerPassengerPush(false);
+    }
+  }, [session?.user?.id]);
+
   useEffect(() => {
     if (!trackedRide?.id || !trackedRide?.status) return;
     const stageKey = `${trackedRide.id}:${trackedRide.status}`;
@@ -634,7 +603,6 @@ export default function App() {
     }
   }, [trackedRide?.id, trackedRide?.status]);
 
-  // Historial filtrado para el pasajero actual
   const myPastRides = useMemo(() => {
     const uid = session?.user?.id;
     const cleanName = (passengerProfile?.full_name || passengerName || '')
@@ -675,6 +643,41 @@ export default function App() {
       return t.nowValue;
     }
     return saved;
+  };
+
+  useEffect(() => {
+    const standaloneCheck =
+      window.matchMedia('(display-mode: standalone)').matches ||
+      window.navigator.standalone === true;
+    setIsStandalone(standaloneCheck);
+
+    const handleBeforeInstall = (e) => {
+      e.preventDefault();
+      setDeferredPrompt(e);
+    };
+
+    const handleAppInstalled = () => {
+      setDeferredPrompt(null);
+      setIsStandalone(true);
+    };
+
+    window.addEventListener('beforeinstallprompt', handleBeforeInstall);
+    window.addEventListener('appinstalled', handleAppInstalled);
+
+    return () => {
+      window.removeEventListener('beforeinstallprompt', handleBeforeInstall);
+      window.removeEventListener('appinstalled', handleAppInstalled);
+    };
+  }, []);
+
+  const handleInstallClick = async () => {
+    if (deferredPrompt) {
+      deferredPrompt.prompt();
+      const { outcome } = await deferredPrompt.userChoice;
+      if (outcome === 'accepted') setDeferredPrompt(null);
+      return;
+    }
+    if (isIosDevice) setShowIosGuide(true);
   };
 
   useEffect(() => {
@@ -822,6 +825,9 @@ export default function App() {
     }
   }, []);
 
+  // -------------------------------------------------------------------------
+  // Mapa y rutas OSRM
+  // -------------------------------------------------------------------------
   const applyPickupPinLocation = async (lat, lng, fillIfEmpty = false) => {
     setPickupCoords({ lat, lng });
     setHasPickupSelected(true);
@@ -1120,6 +1126,9 @@ export default function App() {
     trackedRide?.driver_lng
   ]);
 
+  // -------------------------------------------------------------------------
+  // Geocodificación y autocompletado de direcciones
+  // -------------------------------------------------------------------------
   const buildViewbox = () => {
     const centerLat = pickupCoords.lat || 41.3839;
     const centerLng = pickupCoords.lng || -72.9026;
@@ -1372,6 +1381,92 @@ export default function App() {
     );
   };
 
+  // -------------------------------------------------------------------------
+  // Manejadores de sesión, solicitud de viaje, Push, compartir y calificación
+  // -------------------------------------------------------------------------
+  const handlePassengerAuth = async (e) => {
+    e.preventDefault();
+    setAuthError('');
+
+    const cleanEmail = authEmail.trim().toLowerCase();
+    if (!cleanEmail) {
+      setAuthError(t.emailRequiredError);
+      return;
+    }
+    if (authPassword.length < 6) {
+      setAuthError(t.passwordTooShort);
+      return;
+    }
+
+    setSubmittingAuth(true);
+    try {
+      if (authMode === 'login') {
+        const { error } = await supabase.auth.signInWithPassword({
+          email: cleanEmail,
+          password: authPassword
+        });
+        if (error) throw error;
+      } else {
+        const cleanName = regFullName.trim();
+        const fullPhone = formatFullPhone(regPhone, authCountry);
+
+        if (!cleanName) throw new Error(t.nameRequired);
+        if (!fullPhone || fullPhone.replace(/\D/g, '').length < 7) {
+          throw new Error(t.phoneRequiredError);
+        }
+        if (authPassword !== authConfirmPassword) {
+          throw new Error(t.passwordsMismatch);
+        }
+
+        const { data, error } = await supabase.auth.signUp({
+          email: cleanEmail,
+          password: authPassword,
+          options: {
+            data: {
+              full_name: cleanName,
+              phone: fullPhone,
+              email: cleanEmail
+            }
+          }
+        });
+        if (error) throw error;
+
+        setPassengerName(cleanName);
+        setPassengerProfile({
+          id: data?.user?.id || '',
+          full_name: cleanName,
+          phone: fullPhone,
+          email: cleanEmail
+        });
+
+        if (data?.user) {
+          await supabase
+            .from('passengers')
+            .upsert({
+              id: data.user.id,
+              full_name: cleanName,
+              phone: fullPhone,
+              email: cleanEmail
+            })
+            .catch(() => {});
+        }
+      }
+    } catch (err) {
+      setAuthError(err?.message || 'Error de autenticación.');
+    } finally {
+      setSubmittingAuth(false);
+    }
+  };
+
+  const handlePassengerLogout = async () => {
+    await supabase.auth.signOut();
+    setPassengerProfile(null);
+    setPassengerName('');
+    setAuthPassword('');
+    setAuthConfirmPassword('');
+    setShowHistoryModal(false);
+  };
+
   const calculatePrice = (tier) => {
     if (!hasCalculatedQuote) return null;
     const raw = tier.base + routeStats.miles * tier.perMile + routeStats.minutes * tier.perMin;
@@ -1381,6 +1476,20 @@ export default function App() {
   const formatScheduleText = (scheduledFlag, dateVal, timeVal) => {
     if (!scheduledFlag || !dateVal || !timeVal) return 'NOW';
     return `${dateVal} • ${timeVal}`;
+  };
+
+  const notifyDriversNewRide = (rideId, passengerLabel, fromAddr, toAddr, fareAmount) => {
+    fetch('/api/send-push', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        target_role: 'driver',
+        title: 'Transy • Nueva solicitud de viaje',
+        body: `${passengerLabel}: ${fromAddr} → ${toAddr} ($${Number(fareAmount).toFixed(2)})`,
+        url: '/',
+        tag: `new-ride-${rideId}`
+      })
+    }).catch(() => {});
   };
 
   const handleRequestRide = async () => {
@@ -1503,11 +1612,11 @@ export default function App() {
       setCustomTipInput('');
       setRatingComment('');
       setRatingSubmittedRideId(null);
+      notifyDriversNewRide(data.id, cleanName, storedPickup, finalDropoff, fare);
       fetchRides();
     }
   };
 
-  // Compartir viaje en vivo (Web Share API o portapapeles/WhatsApp)
   const handleShareLiveTrip = async (ride, driverInfo) => {
     const lat = ride?.driver_lat || ride?.pickup_lat || pickupCoords.lat;
     const lng = ride?.driver_lng || ride?.pickup_lng || pickupCoords.lng;
@@ -1539,7 +1648,6 @@ export default function App() {
     }
   };
 
-  // Guardar calificación y propina al finalizar el viaje
   const handleSubmitRatingAndTip = async (ride) => {
     if (!ride?.id) return;
     setSubmittingRating(true);
@@ -1597,6 +1705,9 @@ export default function App() {
     handleDismissTrackedRide();
   };
 
+  // -------------------------------------------------------------------------
+  // Vistas de carga y autenticación
+  // -------------------------------------------------------------------------
   const hasAssignedDriver =
     trackedRide &&
     ['accepted', 'arrived', 'in_progress'].includes(trackedRide.status);
@@ -1833,8 +1944,12 @@ export default function App() {
     );
   }
 
+  // -------------------------------------------------------------------------
+  // Vista principal del pasajero
+  // -------------------------------------------------------------------------
   return (
     <div className="min-h-screen w-full overflow-x-hidden bg-slate-950 text-slate-100 font-sans pb-12">
+      {/* Encabezado */}
       <header className="sticky top-0 z-30 bg-slate-900/95 backdrop-blur border-b border-slate-800 px-4 py-3">
         <div className="max-w-xl mx-auto flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 select-none min-w-0">
@@ -1860,6 +1975,19 @@ export default function App() {
             >
               <History className="w-3.5 h-3.5 text-emerald-400" />
               <span className="hidden sm:inline">{t.myTripsBtn}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => registerPassengerPush(true)}
+              title={passengerPushReady ? t.pushActiveBadge : t.enablePushTitle}
+              className={`p-2 rounded-lg border transition ${
+                passengerPushReady
+                  ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                  : 'bg-amber-500/15 border-amber-500/40 text-amber-300 animate-pulse'
+              }`}
+            >
+              <Bell className="w-3.5 h-3.5" />
             </button>
 
             {showInstallButton && (
@@ -2389,7 +2517,6 @@ export default function App() {
                       </div>
                     )}
 
-                    {/* Botón Compartir viaje en vivo */}
                     <button
                       type="button"
                       onClick={() =>
@@ -2431,7 +2558,6 @@ export default function App() {
                 );
               })()}
 
-            {/* Calificación y Propina al completar el viaje */}
             {trackedRide.status === 'completed' && (
               <div className="bg-slate-950 border border-emerald-500/30 rounded-2xl p-4 space-y-3">
                 {trackedRide.rating || ratingSubmittedRideId === trackedRide.id ? (
