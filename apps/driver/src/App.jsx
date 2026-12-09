@@ -28,14 +28,13 @@ import {
   Wallet,
   Zap,
   X,
-  Building2
+  Building2,
+  BellRing,
+  Star
 } from 'lucide-react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 
-// ---------------------------------------------------------------------------
-// Configuración de Leaflet y Supabase
-// ---------------------------------------------------------------------------
 delete L.Icon.Default.prototype._getIconUrl;
 L.Icon.Default.mergeOptions({
   iconRetinaUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon-2x.png',
@@ -60,9 +59,6 @@ const COUNTRY_CODES = [
   { code: '34', label: '🇪🇸 +34 (ESP)' }
 ];
 
-// ---------------------------------------------------------------------------
-// Diccionario EN / ES
-// ---------------------------------------------------------------------------
 const DRIVER_TEXT = {
   es: {
     loadingAuth: 'Cargando cuenta de conductor...',
@@ -113,17 +109,19 @@ const DRIVER_TEXT = {
     activeTripHeader: 'VIAJE EN CURSO',
     availableRidesHeader: (count) => `SOLICITUDES (${count})`,
     completedCountLabel: 'Completados',
-    netEarningsLabel: 'Ganancia neta',
     yourEarnings: 'Tu ganancia',
+    tipIncludedLabel: (tip) => `+$${Number(tip).toFixed(2)} propina`,
     paidStripe: 'Stripe',
     collectOnPickup: (amount) => `Cobrar $${amount}`,
     toPickupLive: 'A recogida',
+    arrivedAtPickupBadge: 'En el punto de recogida',
     pickupDone: 'A bordo',
     passengerOnBoard: 'En camino',
     calculating: '...',
     pickupToDropoff: 'Ruta total',
     navToPickup: 'Ir a recogida',
     navToDropoff: 'Ir a destino',
+    arrivedBtn: 'Ya llegué al punto',
     startTripBtn: 'Iniciar Viaje',
     completeTripBtn: 'Completar Viaje',
     cancelRideBtn: 'Cancelar',
@@ -143,7 +141,6 @@ const DRIVER_TEXT = {
     tabMonth: 'Mes',
     availableBalanceLabel: 'Saldo disponible para retiro',
     tripsInPeriod: (count) => `${count} viajes completados`,
-    instantCashoutBtn: 'Retiro Inmediato',
     destinationTypeLabel: 'Enviar a',
     debitCardOption: 'Tarjeta de débito',
     bankAccountOption: 'Cuenta bancaria',
@@ -203,17 +200,19 @@ const DRIVER_TEXT = {
     activeTripHeader: 'ACTIVE TRIP',
     availableRidesHeader: (count) => `REQUESTS (${count})`,
     completedCountLabel: 'Completed',
-    netEarningsLabel: 'Net earnings',
     yourEarnings: 'Your earnings',
+    tipIncludedLabel: (tip) => `+$${Number(tip).toFixed(2)} tip`,
     paidStripe: 'Stripe',
     collectOnPickup: (amount) => `Collect $${amount}`,
     toPickupLive: 'To pickup',
+    arrivedAtPickupBadge: 'At pickup point',
     pickupDone: 'On board',
     passengerOnBoard: 'En route',
     calculating: '...',
     pickupToDropoff: 'Total route',
     navToPickup: 'Go to pickup',
     navToDropoff: 'Go to dropoff',
+    arrivedBtn: "I've Arrived",
     startTripBtn: 'Start Trip',
     completeTripBtn: 'Complete Trip',
     cancelRideBtn: 'Cancel',
@@ -233,7 +232,6 @@ const DRIVER_TEXT = {
     tabMonth: 'Month',
     availableBalanceLabel: 'Available to cash out',
     tripsInPeriod: (count) => `${count} completed trips`,
-    instantCashoutBtn: 'Instant Cash Out',
     destinationTypeLabel: 'Send to',
     debitCardOption: 'Debit card',
     bankAccountOption: 'Bank account',
@@ -246,12 +244,10 @@ const DRIVER_TEXT = {
   }
 };
 
-// ---------------------------------------------------------------------------
-// Funciones auxiliares de cálculo, formato, imágenes y ruteo OSRM
-// ---------------------------------------------------------------------------
 const calcDriverEarnings = (ride) => {
   const gross = Number(ride?.fare ?? ride?.price ?? 0) || 0;
-  return +(gross * DRIVER_SHARE).toFixed(2);
+  const tip = Number(ride?.tip ?? 0) || 0;
+  return +(gross * DRIVER_SHARE + tip).toFixed(2);
 };
 
 const formatFullPhone = (rawPhone, countryCode = '1') => {
@@ -306,7 +302,6 @@ const fetchOsrmLeg = async (fromCoords, toCoords) => {
   };
 };
 
-// Convierte fotos de iPhone/galería (HEIC o archivos grandes) a JPEG Blob seguro
 const prepareImageBlob = async (file) => {
   if (!file) throw new Error('No se seleccionó ningún archivo.');
 
@@ -345,9 +340,7 @@ const prepareImageBlob = async (file) => {
     if (jpegBlob && jpegBlob.size > 0) {
       return { blob: jpegBlob, ext: 'jpg', contentType: 'image/jpeg' };
     }
-  } catch {
-    // Respaldo binario directo si el canvas no decodifica el formato
-  }
+  } catch {}
 
   const buffer = await file.arrayBuffer();
   if (!buffer || buffer.byteLength === 0) {
@@ -363,11 +356,7 @@ const prepareImageBlob = async (file) => {
   };
 };
 
-// ---------------------------------------------------------------------------
-// Componente principal
-// ---------------------------------------------------------------------------
 export default function App() {
-  // Idioma
   const [lang, setLang] = useState(() => {
     const saved = localStorage.getItem('transy_driver_lang');
     if (saved === 'en' || saved === 'es') return saved;
@@ -380,7 +369,6 @@ export default function App() {
     localStorage.setItem('transy_driver_lang', nextLang);
   };
 
-  // Autenticación
   const [session, setSession] = useState(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [authMode, setAuthMode] = useState('login');
@@ -401,14 +389,12 @@ export default function App() {
   const [authError, setAuthError] = useState('');
   const [submittingAuth, setSubmittingAuth] = useState(false);
 
-  // Perfil y fotos
   const [driverProfile, setDriverProfile] = useState(null);
   const [editingProfile, setEditingProfile] = useState(false);
   const [editCountry, setEditCountry] = useState('1');
   const [editLocalPhone, setEditLocalPhone] = useState('');
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
 
-  // Ganancias y retiros
   const [showEarningsModal, setShowEarningsModal] = useState(false);
   const [earningsPeriod, setEarningsPeriod] = useState('day');
   const [payouts, setPayouts] = useState([]);
@@ -418,7 +404,6 @@ export default function App() {
   const [payoutMessage, setPayoutMessage] = useState('');
   const [payoutError, setPayoutError] = useState('');
 
-  // Estado operativo, viajes y GPS
   const [isOnline, setIsOnline] = useState(
     () => localStorage.getItem('transy_driver_online') !== '0'
   );
@@ -432,16 +417,12 @@ export default function App() {
     tripLeg: null,
   });
 
-  // Referencias de mapa Leaflet
   const mapContainerRef = useRef(null);
   const mapInstanceRef = useRef(null);
   const driverMarkerRef = useRef(null);
   const routeLayerRef = useRef(null);
   const lastRouteKeyRef = useRef('');
 
-  // -------------------------------------------------------------------------
-  // Efectos: Sesión, perfil, viajes, retiros y GPS
-  // -------------------------------------------------------------------------
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => {
       setSession(data.session);
@@ -528,9 +509,7 @@ export default function App() {
       if (Array.isArray(data)) {
         setPayouts(data);
       }
-    } catch {
-      // Mantiene el historial vacío si aún no existe la tabla
-    }
+    } catch {}
   };
 
   const fetchRides = async () => {
@@ -587,9 +566,6 @@ export default function App() {
     return () => navigator.geolocation.clearWatch(watchId);
   }, [session?.user?.id, lang]);
 
-  // -------------------------------------------------------------------------
-  // Manejadores de autenticación, fotos y perfil
-  // -------------------------------------------------------------------------
   const uploadDriverAsset = async (uid, file, prefix) => {
     const { blob, ext, contentType } = await prepareImageBlob(file);
     const filePath = `${uid}/${prefix}-${Date.now()}.${ext}`;
@@ -769,9 +745,6 @@ export default function App() {
     localStorage.setItem('transy_driver_online', next ? '1' : '0');
   };
 
-  // -------------------------------------------------------------------------
-  // Ganancias por periodo y retiro de prueba
-  // -------------------------------------------------------------------------
   const userId = session?.user?.id;
 
   const myCompletedRides = useMemo(
@@ -879,9 +852,6 @@ export default function App() {
     }
   };
 
-  // -------------------------------------------------------------------------
-  // Helpers de viajes y mapa
-  // -------------------------------------------------------------------------
   const getPickupText = (r) =>
     r?.pickup_address ||
     r?.origin_address ||
@@ -977,7 +947,6 @@ export default function App() {
   const targetPickupLabel = getPickupText(targetRide);
   const targetDropoffLabel = getDropoffText(targetRide);
 
-  // Enviar GPS en vivo durante viaje activo
   useEffect(() => {
     if (!session?.user || !activeRide?.id) return;
     const [lat, lng] = driverCoords || [];
@@ -995,7 +964,6 @@ export default function App() {
       });
   }, [session?.user?.id, activeRide?.id, driverCoords?.[0], driverCoords?.[1]]);
 
-  // Inicializar y actualizar marcador en Leaflet
   useEffect(() => {
     if (!session?.user || !mapContainerRef.current) return;
 
@@ -1027,7 +995,6 @@ export default function App() {
     }
   }, [session?.user, driverCoords]);
 
-  // Dibujar ruta OSRM
   useEffect(() => {
     if (!session?.user || !mapInstanceRef.current || !routeLayerRef.current) return;
 
@@ -1194,6 +1161,9 @@ export default function App() {
         payload.driver_lng = driverCoords[1];
       }
     }
+    if (status === 'arrived') {
+      payload.arrived_at = new Date().toISOString();
+    }
     if (status === 'completed') {
       payload.payment_status = 'paid';
       payload.completed_at = new Date().toISOString();
@@ -1207,9 +1177,6 @@ export default function App() {
     }
   };
 
-  // -------------------------------------------------------------------------
-  // Vistas de carga y autenticación
-  // -------------------------------------------------------------------------
   const renderLangSwitch = () => (
     <div className="flex bg-slate-950 p-0.5 rounded-lg border border-slate-800 text-[11px] font-bold shrink-0">
       <button
@@ -1524,9 +1491,6 @@ export default function App() {
     );
   }
 
-  // -------------------------------------------------------------------------
-  // Vista principal del conductor
-  // -------------------------------------------------------------------------
   const isEnRouteToPickup = activeRide?.status === 'accepted' || activeRide?.status === 'arrived';
   const navCoords = activeRide
     ? isEnRouteToPickup
@@ -1547,7 +1511,6 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col">
-      {/* Encabezado */}
       <header className="border-b border-slate-800 bg-slate-900/95 backdrop-blur sticky top-0 z-20">
         <div className="max-w-2xl mx-auto px-4 py-2.5 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -1617,7 +1580,6 @@ export default function App() {
       </header>
 
       <main className="max-w-2xl w-full mx-auto px-4 py-3.5 space-y-3.5 flex-1">
-        {/* Formulario de Perfil y Vehículo */}
         {editingProfile && driverProfile && (
           <form
             onSubmit={handleSaveProfile}
@@ -1748,7 +1710,6 @@ export default function App() {
           </form>
         )}
 
-        {/* Alerta de error */}
         {dbError && (
           <div className="bg-rose-950/60 border border-rose-500/40 text-rose-300 text-xs p-3 rounded-xl flex items-center gap-2">
             <AlertCircle className="w-4 h-4 shrink-0" />
@@ -1756,7 +1717,6 @@ export default function App() {
           </div>
         )}
 
-        {/* Mapa */}
         <div className="rounded-2xl overflow-hidden border border-slate-800 h-44 relative bg-slate-950">
           <div ref={mapContainerRef} className="w-full h-full z-0" />
           <button
@@ -1769,7 +1729,6 @@ export default function App() {
           </button>
         </div>
 
-        {/* Resumen superior y acceso a Ganancias */}
         <div className="flex items-center justify-between text-xs text-slate-400 px-1">
           <span className="font-bold text-slate-200 uppercase tracking-wider">
             {activeRide
@@ -1792,7 +1751,6 @@ export default function App() {
           </button>
         </div>
 
-        {/* Modal de Ganancias (Hoy / Semana / Mes) y Retiro */}
         {showEarningsModal && (
           <div
             onClick={() => setShowEarningsModal(false)}
@@ -1961,14 +1919,21 @@ export default function App() {
           </div>
         )}
 
-        {/* Viaje activo, estado vacío o lista de solicitudes */}
         {activeRide ? (
           <div className="bg-slate-900 border border-sky-500/40 rounded-2xl p-4 space-y-3.5">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <div className="flex items-center gap-2 flex-wrap">
-                  <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-sky-500/15 text-sky-300 font-semibold uppercase">
-                    {activeRide.status}
+                  <span
+                    className={`text-[11px] px-2.5 py-0.5 rounded-full font-semibold uppercase ${
+                      activeRide.status === 'arrived'
+                        ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
+                        : 'bg-sky-500/15 text-sky-300'
+                    }`}
+                  >
+                    {activeRide.status === 'arrived'
+                      ? t.arrivedAtPickupBadge
+                      : activeRide.status}
                   </span>
                   {renderPaymentBadge(activeRide)}
                 </div>
@@ -1988,6 +1953,11 @@ export default function App() {
                 <p className="text-xl font-extrabold text-emerald-400">
                   ${calcDriverEarnings(activeRide).toFixed(2)}
                 </p>
+                {Number(activeRide.tip || 0) > 0 && (
+                  <span className="text-[10px] text-amber-300 font-semibold block">
+                    {t.tipIncludedLabel(activeRide.tip)}
+                  </span>
+                )}
               </button>
             </div>
 
@@ -1997,7 +1967,9 @@ export default function App() {
                   {isEnRouteToPickup ? t.toPickupLive : t.pickupDone}
                 </span>
                 <p className="font-bold text-white mt-0.5">
-                  {isEnRouteToPickup
+                  {activeRide.status === 'arrived'
+                    ? t.arrivedAtPickupBadge
+                    : isEnRouteToPickup
                     ? tripMetrics.pickupLeg
                       ? `${tripMetrics.pickupLeg.miles} mi · ${tripMetrics.pickupLeg.minutes} min`
                       : t.calculating
@@ -2062,6 +2034,17 @@ export default function App() {
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               {activeRide.status === 'accepted' && (
+                <button
+                  type="button"
+                  onClick={() => updateStatus(activeRide.id, 'arrived')}
+                  className="bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold py-3 rounded-xl flex items-center justify-center gap-2 transition text-sm"
+                >
+                  <BellRing className="w-4 h-4" />
+                  {t.arrivedBtn}
+                </button>
+              )}
+
+              {activeRide.status === 'arrived' && (
                 <button
                   type="button"
                   onClick={() => updateStatus(activeRide.id, 'in_progress')}
