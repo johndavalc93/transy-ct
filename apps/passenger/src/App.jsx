@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import {
   MapPin,
   Navigation,
@@ -15,6 +15,7 @@ import {
   Check,
   Download,
   Share,
+  Share2,
   CreditCard,
   Banknote,
   LocateFixed,
@@ -22,7 +23,12 @@ import {
   UserPlus,
   LogOut,
   Eye,
-  EyeOff
+  EyeOff,
+  Star,
+  History,
+  Receipt,
+  BellRing,
+  RotateCcw
 } from 'lucide-react';
 import { supabase } from './supabaseClient';
 import L from 'leaflet';
@@ -35,8 +41,7 @@ L.Icon.Default.mergeOptions({
   shadowUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png',
 });
 
-// CONFIGURACIÓN RÁPIDA (Teléfono y datos de respaldo del conductor)
-const DRIVER_PHONE = '12035550199'; // Formato: 1 + código de área + número (sin espacios ni guiones)
+const DRIVER_PHONE = '12035550199';
 const DRIVER_PROFILE = {
   name: 'Jhon Valencia',
   vehicle: 'White 2016 Mazda 3',
@@ -62,10 +67,46 @@ const formatFullPhone = (rawPhone, countryCode = '1') => {
   return `${countryCode}${digits}`;
 };
 
+// Timbre suave mediante Web Audio API al asignar conductor o al llegar al punto
+const playAlertChime = (doubleTone = false) => {
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const notes = doubleTone ? [587.33, 880, 1046.5] : [523.25, 659.25];
+    notes.forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = freq;
+      const startTime = ctx.currentTime + idx * 0.14;
+      gain.gain.setValueAtTime(0.001, startTime);
+      gain.gain.exponentialRampToValueAtTime(0.18, startTime + 0.03);
+      gain.gain.exponentialRampToValueAtTime(0.0001, startTime + 0.32);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(startTime);
+      osc.stop(startTime + 0.34);
+    });
+    if (navigator.vibrate) {
+      navigator.vibrate(doubleTone ? [180, 90, 220] : [160]);
+    }
+  } catch {}
+};
+
 const TRANSLATIONS = {
   es: {
     subtitle: 'Traslados Privados en Connecticut',
     installApp: 'Instalar App',
+    myTripsBtn: 'Mis Viajes',
+    myTripsTitle: 'Historial y Recibos',
+    noTripsYet: 'Aún no tienes viajes registrados en tu cuenta.',
+    repeatRideBtn: 'Repetir viaje',
+    viewReceiptBtn: 'Recibo',
+    receiptTitle: 'Recibo de Viaje',
+    baseFareLabel: 'Tarifa del servicio',
+    tipReceiptLabel: 'Propina al conductor',
+    totalPaidLabel: 'Total',
     iosInstallTitle: 'Instalar Transy en iPhone',
     iosInstallStep1: '1. Toca el botón Compartir en la barra inferior de Safari.',
     iosInstallStep2: '2. Desliza y selecciona "Agregar a inicio".',
@@ -133,8 +174,8 @@ const TRANSLATIONS = {
     tapPhotoHint: 'Toca para ampliar',
     vehiclePhotoAlt: 'Vehículo asignado',
     closePreview: 'Cerrar',
-    vehicleLabel: 'Vehículo',
     liveToPickup: 'Conductor en camino a recogerte',
+    liveArrivedBanner: '¡Tu conductor ya llegó al punto de recogida!',
     liveToDropoff: 'En camino a tu destino',
     liveRemaining: 'restantes en vivo',
     waitingDriverGps: 'Esperando señal GPS del conductor...',
@@ -145,10 +186,22 @@ const TRANSLATIONS = {
     nowValue: 'Lo antes posible (Ahora)',
     smsBtn: 'Enviar Mensaje (SMS)',
     whatsappBtn: 'WhatsApp',
+    shareTripBtn: 'Compartir viaje en vivo',
+    shareCopiedAlert: 'Datos del viaje copiados para compartir.',
+    rateTitle: '¿Cómo estuvo tu viaje?',
+    rateSubtitle: 'Califica a tu conductor y deja una propina opcional',
+    tipSectionLabel: 'Propina opcional (100% para el conductor)',
+    customTipPlaceholder: 'Otro monto ($)',
+    commentPlaceholder: 'Comentario opcional para el conductor...',
+    submitRatingBtn: 'Enviar calificación y finalizar',
+    savingRating: 'Guardando...',
+    ratingSavedBadge: '¡Gracias por calificar!',
     bookAnother: 'Pedir otro viaje',
     cancelRide: 'Cancelar solicitud',
     smsTemplate: (name, pickup, dropoff, whenText) =>
       `Hola, soy ${name}. Sobre mi viaje asignado en Transy (${whenText}) desde ${pickup} hasta ${dropoff}.`,
+    shareTripText: ({ driverName, vehicle, plate, pickup, dropoff, mapLink }) =>
+      `Voy en camino en Transy.\nConductor: ${driverName} (${vehicle} • Placa ${plate})\nOrigen: ${pickup}\nDestino: ${dropoff}\nUbicación en vivo: ${mapLink}`,
     tiers: [
       { id: 'TRANSY X', name: 'TRANSY X', desc: 'Económico • 4 pasajeros', base: 4.5, perMile: 1.65, perMin: 0.25, eta: '3 min' },
       { id: 'TRANSY XL', name: 'TRANSY XL', desc: 'SUV / Grupos • 6 pasajeros', base: 7.5, perMile: 2.35, perMin: 0.35, eta: '5 min' },
@@ -157,6 +210,7 @@ const TRANSLATIONS = {
     statuses: {
       pending: { title: 'Buscando conductor disponible...', badge: 'Buscando conductor', color: 'text-amber-400 bg-amber-500/20' },
       accepted: { title: '¡Conductor asignado! En camino a recogerte', badge: 'Conductor asignado', color: 'text-emerald-400 bg-emerald-500/20' },
+      arrived: { title: '¡Tu conductor llegó! Te espera afuera', badge: 'Conductor en puerta', color: 'text-amber-300 bg-amber-500/25 border border-amber-400/40' },
       in_progress: { title: 'Viaje en curso hacia tu destino', badge: 'En ruta', color: 'text-sky-400 bg-sky-500/20' },
       completed: { title: 'Viaje finalizado. ¡Gracias por viajar con Transy!', badge: 'Completado', color: 'text-slate-300 bg-slate-700' }
     }
@@ -164,6 +218,15 @@ const TRANSLATIONS = {
   en: {
     subtitle: 'Connecticut Private Rides',
     installApp: 'Install App',
+    myTripsBtn: 'My Trips',
+    myTripsTitle: 'Trip History & Receipts',
+    noTripsYet: 'No trips recorded on your account yet.',
+    repeatRideBtn: 'Book again',
+    viewReceiptBtn: 'Receipt',
+    receiptTitle: 'Trip Receipt',
+    baseFareLabel: 'Ride fare',
+    tipReceiptLabel: 'Driver tip',
+    totalPaidLabel: 'Total',
     iosInstallTitle: 'Install Transy on iPhone',
     iosInstallStep1: '1. Tap the Share button at the bottom of Safari.',
     iosInstallStep2: '2. Scroll down and tap "Add to Home Screen".',
@@ -231,8 +294,8 @@ const TRANSLATIONS = {
     tapPhotoHint: 'Tap to enlarge',
     vehiclePhotoAlt: 'Assigned vehicle',
     closePreview: 'Close',
-    vehicleLabel: 'Vehicle',
     liveToPickup: 'Driver on the way to pick you up',
+    liveArrivedBanner: 'Your driver has arrived at the pickup point!',
     liveToDropoff: 'En route to your destination',
     liveRemaining: 'remaining live',
     waitingDriverGps: 'Waiting for live driver GPS...',
@@ -243,10 +306,22 @@ const TRANSLATIONS = {
     nowValue: 'As soon as possible (Now)',
     smsBtn: 'Send Text (SMS)',
     whatsappBtn: 'WhatsApp',
+    shareTripBtn: 'Share live trip',
+    shareCopiedAlert: 'Trip details copied to clipboard.',
+    rateTitle: 'How was your ride?',
+    rateSubtitle: 'Rate your driver and add an optional tip',
+    tipSectionLabel: 'Optional tip (100% goes to your driver)',
+    customTipPlaceholder: 'Custom tip ($)',
+    commentPlaceholder: 'Optional note for your driver...',
+    submitRatingBtn: 'Submit rating & finish',
+    savingRating: 'Saving...',
+    ratingSavedBadge: 'Thanks for your feedback!',
     bookAnother: 'Book another ride',
     cancelRide: 'Cancel request',
     smsTemplate: (name, pickup, dropoff, whenText) =>
       `Hi, I'm ${name}. Regarding my assigned Transy ride (${whenText}) from ${pickup} to ${dropoff}.`,
+    shareTripText: ({ driverName, vehicle, plate, pickup, dropoff, mapLink }) =>
+      `I'm riding with Transy.\nDriver: ${driverName} (${vehicle} • Plate ${plate})\nPickup: ${pickup}\nDropoff: ${dropoff}\nLive location: ${mapLink}`,
     tiers: [
       { id: 'TRANSY X', name: 'TRANSY X', desc: 'Economy • Up to 4 passengers', base: 4.5, perMile: 1.65, perMin: 0.25, eta: '3 min' },
       { id: 'TRANSY XL', name: 'TRANSY XL', desc: 'SUV / Groups • Up to 6 passengers', base: 7.5, perMile: 2.35, perMin: 0.35, eta: '5 min' },
@@ -255,6 +330,7 @@ const TRANSLATIONS = {
     statuses: {
       pending: { title: 'Looking for an available driver...', badge: 'Searching driver', color: 'text-amber-400 bg-amber-500/20' },
       accepted: { title: 'Driver assigned! On the way to pick you up', badge: 'Driver assigned', color: 'text-emerald-400 bg-emerald-500/20' },
+      arrived: { title: 'Your driver has arrived! Waiting outside', badge: 'Driver Arrived', color: 'text-amber-300 bg-amber-500/25 border border-amber-400/40' },
       in_progress: { title: 'Ride in progress to your destination', badge: 'In Transit', color: 'text-sky-400 bg-sky-500/20' },
       completed: { title: 'Ride completed. Thank you for riding with Transy!', badge: 'Completed', color: 'text-slate-300 bg-slate-700' }
     }
@@ -286,10 +362,10 @@ export default function App() {
     localStorage.setItem('transy_lang', newLang);
   };
 
-  // Sesión y cuenta rápida del pasajero
+  // Autenticación del pasajero
   const [session, setSession] = useState(null);
   const [authLoading, setAuthLoading] = useState(true);
-  const [authMode, setAuthMode] = useState('login'); // 'login' | 'signup'
+  const [authMode, setAuthMode] = useState('login');
   const [authCountry, setAuthCountry] = useState('1');
   const [authEmail, setAuthEmail] = useState('');
   const [authPassword, setAuthPassword] = useState('');
@@ -302,13 +378,21 @@ export default function App() {
   const [submittingAuth, setSubmittingAuth] = useState(false);
   const [passengerProfile, setPassengerProfile] = useState(null);
 
-  // Modal circular para ampliar foto del conductor / vehículo
+  // Modales: foto del conductor, historial/recibos y calificación/propina
   const [expandedDriverModal, setExpandedDriverModal] = useState(false);
+  const [showHistoryModal, setShowHistoryModal] = useState(false);
+  const [selectedReceiptRide, setSelectedReceiptRide] = useState(null);
+
+  const [ratingStars, setRatingStars] = useState(5);
+  const [selectedTip, setSelectedTip] = useState(0);
+  const [customTipInput, setCustomTipInput] = useState('');
+  const [ratingComment, setRatingComment] = useState('');
+  const [submittingRating, setSubmittingRating] = useState(false);
+  const [ratingSubmittedRideId, setRatingSubmittedRideId] = useState(null);
 
   const [deferredPrompt, setDeferredPrompt] = useState(null);
   const [isStandalone, setIsStandalone] = useState(false);
   const [showIosGuide, setShowIosGuide] = useState(false);
-
   const isIosDevice = /iphone|ipad|ipod/i.test(navigator.userAgent || '');
 
   useEffect(() => {
@@ -388,9 +472,7 @@ export default function App() {
         const cleanName = regFullName.trim();
         const fullPhone = formatFullPhone(regPhone, authCountry);
 
-        if (!cleanName) {
-          throw new Error(t.nameRequired);
-        }
+        if (!cleanName) throw new Error(t.nameRequired);
         if (!fullPhone || fullPhone.replace(/\D/g, '').length < 7) {
           throw new Error(t.phoneRequiredError);
         }
@@ -444,6 +526,7 @@ export default function App() {
     setPassengerName('');
     setAuthPassword('');
     setAuthConfirmPassword('');
+    setShowHistoryModal(false);
   };
 
   useEffect(() => {
@@ -475,23 +558,21 @@ export default function App() {
     if (deferredPrompt) {
       deferredPrompt.prompt();
       const { outcome } = await deferredPrompt.userChoice;
-      if (outcome === 'accepted') {
-        setDeferredPrompt(null);
-      }
+      if (outcome === 'accepted') setDeferredPrompt(null);
       return;
     }
-    if (isIosDevice) {
-      setShowIosGuide(true);
-    }
+    if (isIosDevice) setShowIosGuide(true);
   };
 
   const [rides, setRides] = useState([]);
-  const [currentRideId, setCurrentRideId] = useState(() => localStorage.getItem('transy_active_ride') || null);
+  const [currentRideId, setCurrentRideId] = useState(
+    () => localStorage.getItem('transy_active_ride') || null
+  );
   const [dbError, setDbError] = useState(null);
   const [paymentNotice, setPaymentNotice] = useState(null);
   const [verifyingPayment, setVerifyingPayment] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [paymentMode, setPaymentMode] = useState('online'); // 'online' | 'cash'
+  const [paymentMode, setPaymentMode] = useState('online');
 
   const [isScheduled, setIsScheduled] = useState(false);
   const [scheduledDate, setScheduledDate] = useState(() => {
@@ -534,8 +615,40 @@ export default function App() {
   const lastFittedStageRef = useRef('');
   const pinAdjustModeRef = useRef(false);
   const processedSessionRef = useRef(false);
+  const lastAlertedStageRef = useRef('');
 
   const trackedRide = rides.find((r) => r.id === currentRideId);
+
+  // Alertas sonoras y vibración al asignar conductor ('accepted') o al llegar ('arrived')
+  useEffect(() => {
+    if (!trackedRide?.id || !trackedRide?.status) return;
+    const stageKey = `${trackedRide.id}:${trackedRide.status}`;
+    if (lastAlertedStageRef.current === stageKey) return;
+
+    if (trackedRide.status === 'accepted') {
+      lastAlertedStageRef.current = stageKey;
+      playAlertChime(false);
+    } else if (trackedRide.status === 'arrived') {
+      lastAlertedStageRef.current = stageKey;
+      playAlertChime(true);
+    }
+  }, [trackedRide?.id, trackedRide?.status]);
+
+  // Historial filtrado para el pasajero actual
+  const myPastRides = useMemo(() => {
+    const uid = session?.user?.id;
+    const cleanName = (passengerProfile?.full_name || passengerName || '')
+      .trim()
+      .toLowerCase();
+
+    return rides.filter((r) => {
+      if (r.passenger_id && uid) return r.passenger_id === uid;
+      if (cleanName && r.passenger_name) {
+        return r.passenger_name.trim().toLowerCase() === cleanName;
+      }
+      return false;
+    });
+  }, [rides, session?.user?.id, passengerProfile?.full_name, passengerName]);
 
   const hasValidName = Boolean(passengerName.trim());
   const hasValidPickup = hasPickupSelected || Boolean(pickupText.trim());
@@ -550,7 +663,6 @@ export default function App() {
       Number(routeStats.minutes) > 0
   );
 
-  // Devuelve la etiqueta localizada de "Cuándo" según el idioma activo (ES / EN)
   const getLocalizedWhenLabel = (ride) => {
     if (!ride) return t.nowValue;
     const saved = rideScheduleMeta[ride.id];
@@ -606,10 +718,9 @@ export default function App() {
 
   useEffect(() => {
     if (!session?.user || !currentRideId) return;
-    const isActive =
-      trackedRide?.status === 'accepted' ||
-      trackedRide?.status === 'in_progress' ||
-      trackedRide?.status === 'pending';
+    const isActive = ['pending', 'accepted', 'arrived', 'in_progress'].includes(
+      trackedRide?.status || ''
+    );
     if (!isActive) return;
 
     const interval = setInterval(() => {
@@ -619,7 +730,7 @@ export default function App() {
     return () => clearInterval(interval);
   }, [session?.user?.id, currentRideId, trackedRide?.status]);
 
-  // Verificar retorno desde Stripe Checkout (Tarjeta / Apple Pay)
+  // Verificar retorno desde Stripe Checkout
   useEffect(() => {
     if (processedSessionRef.current) return;
     const params = new URLSearchParams(window.location.search);
@@ -660,11 +771,13 @@ export default function App() {
             throw new Error(verifyJson.error || 'No se pudo verificar el pago.');
           }
 
+          const { data: authData } = await supabase.auth.getUser();
           const meta = verifyJson.metadata || {};
           const { data, error } = await supabase
             .from('rides')
             .insert([
               {
+                passenger_id: authData?.user?.id || null,
                 passenger_name: meta.passenger_name || passengerName.trim() || t.defaultPassenger,
                 pickup: meta.pickup || 'Connecticut',
                 dropoff: meta.dropoff || 'New Haven, CT',
@@ -729,9 +842,7 @@ export default function App() {
       if (label && (!pickupText.trim() || fillIfEmpty)) {
         setPickupText(label);
       }
-    } catch {
-      // Mantiene el texto actual del usuario
-    }
+    } catch {}
   };
 
   const handleRecenterMap = () => {
@@ -801,7 +912,8 @@ export default function App() {
 
     const updateLiveOrQuoteRoute = async () => {
       const isLiveStage =
-        trackedRide && (trackedRide.status === 'accepted' || trackedRide.status === 'in_progress');
+        trackedRide &&
+        ['accepted', 'arrived', 'in_progress'].includes(trackedRide.status);
 
       if (isLiveStage) {
         setCalculatingQuote(false);
@@ -816,17 +928,17 @@ export default function App() {
 
         const drvLat = hasDriverCoords
           ? Number(trackedRide.driver_lat)
-          : trackedRide.status === 'accepted'
-          ? pLat + 0.025
+          : trackedRide.status !== 'in_progress'
+          ? pLat + 0.015
           : pLat;
         const drvLng = hasDriverCoords
           ? Number(trackedRide.driver_lng)
-          : trackedRide.status === 'accepted'
-          ? pLng - 0.025
+          : trackedRide.status !== 'in_progress'
+          ? pLng - 0.015
           : pLng;
 
-        const targetLat = trackedRide.status === 'accepted' ? pLat : dLat;
-        const targetLng = trackedRide.status === 'accepted' ? pLng : dLng;
+        const targetLat = trackedRide.status === 'in_progress' ? dLat : pLat;
+        const targetLng = trackedRide.status === 'in_progress' ? dLng : pLng;
 
         try {
           const url = `https://router.project-osrm.org/route/v1/driving/${drvLng},${drvLat};${targetLng},${targetLat}?overview=full&geometries=geojson`;
@@ -850,7 +962,12 @@ export default function App() {
             if (mapInstance.current && layerGroup.current) {
               layerGroup.current.clearLayers();
               const coords = route.geometry.coordinates.map(([lng, lat]) => [lat, lng]);
-              const routeColor = trackedRide.status === 'accepted' ? '#10b981' : '#38bdf8';
+              const routeColor =
+                trackedRide.status === 'arrived'
+                  ? '#fbbf24'
+                  : trackedRide.status === 'accepted'
+                  ? '#10b981'
+                  : '#38bdf8';
 
               L.polyline(coords, {
                 color: routeColor,
@@ -1203,8 +1320,7 @@ export default function App() {
 
         if (type === 'pickup') setPickupSuggestions(formatted);
         else setDropoffSuggestions(formatted);
-      } catch (e) {
-        console.error('Error buscando dirección:', e);
+      } catch {
         if (type === 'pickup') setPickupSuggestions([]);
         else setDropoffSuggestions([]);
       } finally {
@@ -1316,6 +1432,7 @@ export default function App() {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
+            passenger_id: session?.user?.id || '',
             passenger_name: cleanName,
             passenger_phone: passengerProfile?.phone || '',
             pickup: storedPickup,
@@ -1350,6 +1467,7 @@ export default function App() {
       .from('rides')
       .insert([
         {
+          passenger_id: session?.user?.id || null,
           passenger_name: cleanName,
           pickup: storedPickup,
           dropoff: finalDropoff,
@@ -1361,6 +1479,7 @@ export default function App() {
           duration_min: activeRoute.minutes,
           service_type: tierObj.name,
           fare,
+          tip: 0,
           status: 'pending',
           payment_status: 'unpaid',
           payment_method: 'cash'
@@ -1379,7 +1498,87 @@ export default function App() {
       localStorage.setItem('transy_ride_schedule', JSON.stringify(updatedMeta));
       setCurrentRideId(data.id);
       localStorage.setItem('transy_active_ride', data.id);
+      setRatingStars(5);
+      setSelectedTip(0);
+      setCustomTipInput('');
+      setRatingComment('');
+      setRatingSubmittedRideId(null);
       fetchRides();
+    }
+  };
+
+  // Compartir viaje en vivo (Web Share API o portapapeles/WhatsApp)
+  const handleShareLiveTrip = async (ride, driverInfo) => {
+    const lat = ride?.driver_lat || ride?.pickup_lat || pickupCoords.lat;
+    const lng = ride?.driver_lng || ride?.pickup_lng || pickupCoords.lng;
+    const mapLink = `https://maps.google.com/?q=${lat},${lng}`;
+    const shareMessage = t.shareTripText({
+      driverName: driverInfo.name,
+      vehicle: driverInfo.vehicle,
+      plate: driverInfo.plate,
+      pickup: ride.pickup,
+      dropoff: ride.dropoff,
+      mapLink
+    });
+
+    if (navigator.share) {
+      try {
+        await navigator.share({
+          title: 'Transy Live Trip',
+          text: shareMessage
+        });
+        return;
+      } catch {}
+    }
+
+    try {
+      await navigator.clipboard.writeText(shareMessage);
+      alert(t.shareCopiedAlert);
+    } catch {
+      window.open(`https://wa.me/?text=${encodeURIComponent(shareMessage)}`, '_blank');
+    }
+  };
+
+  // Guardar calificación y propina al finalizar el viaje
+  const handleSubmitRatingAndTip = async (ride) => {
+    if (!ride?.id) return;
+    setSubmittingRating(true);
+    setDbError(null);
+
+    const parsedCustom = customTipInput !== '' ? Math.max(0, Number(customTipInput) || 0) : null;
+    const finalTip = +(parsedCustom !== null ? parsedCustom : selectedTip).toFixed(2);
+
+    const { error } = await supabase
+      .from('rides')
+      .update({
+        rating: ratingStars,
+        tip: finalTip,
+        review_comment: ratingComment.trim() || null
+      })
+      .eq('id', ride.id);
+
+    setSubmittingRating(false);
+    if (error) {
+      setDbError(error.message);
+    } else {
+      setRatingSubmittedRideId(ride.id);
+      fetchRides();
+    }
+  };
+
+  const handleRepeatTripFromHistory = (pastRide) => {
+    setShowHistoryModal(false);
+    setSelectedReceiptRide(null);
+    handleDismissTrackedRide();
+    setPickupText(pastRide.pickup || '');
+    setDropoffText(pastRide.dropoff || '');
+    if (Number.isFinite(Number(pastRide.pickup_lat)) && Number.isFinite(Number(pastRide.pickup_lng))) {
+      setPickupCoords({ lat: Number(pastRide.pickup_lat), lng: Number(pastRide.pickup_lng) });
+      setHasPickupSelected(true);
+    }
+    if (Number.isFinite(Number(pastRide.dropoff_lat)) && Number.isFinite(Number(pastRide.dropoff_lng))) {
+      setDropoffCoords({ lat: Number(pastRide.dropoff_lat), lng: Number(pastRide.dropoff_lng) });
+      setHasDropoffSelected(true);
     }
   };
 
@@ -1399,7 +1598,8 @@ export default function App() {
   };
 
   const hasAssignedDriver =
-    trackedRide && (trackedRide.status === 'accepted' || trackedRide.status === 'in_progress');
+    trackedRide &&
+    ['accepted', 'arrived', 'in_progress'].includes(trackedRide.status);
   const localizedWhenText = getLocalizedWhenLabel(trackedRide);
   const outboundMessage = trackedRide
     ? t.smsTemplate(
@@ -1650,6 +1850,18 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedReceiptRide(null);
+                setShowHistoryModal(true);
+              }}
+              className="px-2.5 py-1.5 rounded-lg bg-slate-950 hover:bg-slate-800 border border-slate-800 text-slate-200 text-xs font-bold flex items-center gap-1.5 transition"
+            >
+              <History className="w-3.5 h-3.5 text-emerald-400" />
+              <span className="hidden sm:inline">{t.myTripsBtn}</span>
+            </button>
+
             {showInstallButton && (
               <button
                 type="button"
@@ -1657,7 +1869,7 @@ export default function App() {
                 className="px-2.5 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-300 text-xs font-bold flex items-center gap-1.5 transition"
               >
                 <Download className="w-3.5 h-3.5" />
-                {t.installApp}
+                <span className="hidden sm:inline">{t.installApp}</span>
               </button>
             )}
 
@@ -1691,6 +1903,144 @@ export default function App() {
           </div>
         </div>
       </header>
+
+      {/* Modal de Historial y Recibos */}
+      {showHistoryModal && (
+        <div
+          onClick={() => {
+            setShowHistoryModal(false);
+            setSelectedReceiptRide(null);
+          }}
+          className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-2xl space-y-4 max-h-[82vh] flex flex-col"
+          >
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Receipt className="w-5 h-5 text-emerald-400" />
+                <h2 className="text-base font-bold text-white">
+                  {selectedReceiptRide ? t.receiptTitle : t.myTripsTitle}
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  if (selectedReceiptRide) {
+                    setSelectedReceiptRide(null);
+                  } else {
+                    setShowHistoryModal(false);
+                  }
+                }}
+                className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {selectedReceiptRide ? (
+              <div className="space-y-3 text-xs overflow-y-auto pr-1">
+                <div className="bg-slate-950 border border-slate-800 rounded-xl p-4 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-bold text-emerald-400 uppercase">
+                      {selectedReceiptRide.service_type || 'TRANSY X'}
+                    </span>
+                    <span className="text-[11px] text-slate-400">
+                      {new Date(selectedReceiptRide.created_at).toLocaleDateString()}
+                    </span>
+                  </div>
+                  <p className="text-slate-200">
+                    <strong>{t.originWord}:</strong> {selectedReceiptRide.pickup}
+                  </p>
+                  <p className="text-slate-200">
+                    <strong>{t.dropoffWord}:</strong> {selectedReceiptRide.dropoff}
+                  </p>
+                  {selectedReceiptRide.driver_name && (
+                    <p className="text-slate-400">
+                      {t.driverCardLabel}: <strong className="text-white">{selectedReceiptRide.driver_name}</strong> ({selectedReceiptRide.driver_plate})
+                    </p>
+                  )}
+                  <div className="border-t border-slate-800 pt-2.5 space-y-1">
+                    <div className="flex justify-between text-slate-300">
+                      <span>{t.baseFareLabel}</span>
+                      <span>${Number(selectedReceiptRide.fare || 0).toFixed(2)}</span>
+                    </div>
+                    <div className="flex justify-between text-slate-300">
+                      <span>{t.tipReceiptLabel}</span>
+                      <span>${Number(selectedReceiptRide.tip || 0).toFixed(2)}</span>
+                    </div>
+                    <div className="flex justify-between text-sm font-black text-emerald-400 pt-1 border-t border-slate-800/80">
+                      <span>{t.totalPaidLabel}</span>
+                      <span>
+                        $
+                        {(
+                          Number(selectedReceiptRide.fare || 0) +
+                          Number(selectedReceiptRide.tip || 0)
+                        ).toFixed(2)}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => handleRepeatTripFromHistory(selectedReceiptRide)}
+                  className="w-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold py-2.5 rounded-xl flex items-center justify-center gap-1.5"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  {t.repeatRideBtn}
+                </button>
+              </div>
+            ) : myPastRides.length === 0 ? (
+              <p className="text-xs text-slate-400 text-center py-6">{t.noTripsYet}</p>
+            ) : (
+              <div className="space-y-2.5 overflow-y-auto pr-1">
+                {myPastRides.map((item) => {
+                  const totalItem =
+                    Number(item.fare || 0) + Number(item.tip || 0);
+                  return (
+                    <div
+                      key={item.id}
+                      className="bg-slate-950 border border-slate-800 rounded-xl p-3 space-y-2"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-bold text-emerald-400">
+                          {item.service_type || 'TRANSY'} •{' '}
+                          {new Date(item.created_at).toLocaleDateString()}
+                        </span>
+                        <span className="text-sm font-extrabold text-white">
+                          ${totalItem.toFixed(2)}
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-300 truncate">
+                        {item.pickup} → {item.dropoff}
+                      </p>
+                      <div className="flex items-center gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedReceiptRide(item)}
+                          className="flex-1 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200"
+                        >
+                          {t.viewReceiptBtn}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleRepeatTripFromHistory(item)}
+                          className="flex-1 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-xs font-bold text-emerald-300 flex items-center justify-center gap-1"
+                        >
+                          <RotateCcw className="w-3 h-3" />
+                          {t.repeatRideBtn}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       {showIosGuide && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-4">
@@ -1758,7 +2108,11 @@ export default function App() {
           <div
             style={{ height: '224px' }}
             className={`relative rounded-2xl overflow-hidden border shadow-xl bg-slate-950 transition-colors duration-200 ${
-              pinAdjustMode || hasAssignedDriver ? 'border-emerald-500/70' : 'border-slate-800'
+              trackedRide?.status === 'arrived'
+                ? 'border-amber-400'
+                : pinAdjustMode || hasAssignedDriver
+                ? 'border-emerald-500/70'
+                : 'border-slate-800'
             }`}
           >
             <div ref={mapRef} className="w-full h-full z-10" />
@@ -1766,8 +2120,18 @@ export default function App() {
             {hasAssignedDriver && liveLegStats && (
               <div className="absolute top-3 left-3 right-3 z-20 bg-slate-950/90 backdrop-blur border border-emerald-500/40 rounded-xl px-3 py-2 flex items-center justify-between gap-2 shadow-lg">
                 <div className="min-w-0">
-                  <div className="text-[11px] font-bold text-emerald-400 truncate">
-                    {liveLegStats.phase === 'accepted' ? t.liveToPickup : t.liveToDropoff}
+                  <div
+                    className={`text-[11px] font-bold truncate ${
+                      trackedRide.status === 'arrived'
+                        ? 'text-amber-300'
+                        : 'text-emerald-400'
+                    }`}
+                  >
+                    {trackedRide.status === 'arrived'
+                      ? t.liveArrivedBanner
+                      : liveLegStats.phase === 'accepted'
+                      ? t.liveToPickup
+                      : t.liveToDropoff}
                   </div>
                   {!liveLegStats.hasDriverCoords && (
                     <div className="text-[10px] text-slate-400 truncate">{t.waitingDriverGps}</div>
@@ -1851,9 +2215,16 @@ export default function App() {
                 )}
               </div>
               <span className="text-lg font-black text-white">
-                $ {Number(trackedRide.fare).toFixed(2)}
+                $ {(Number(trackedRide.fare || 0) + Number(trackedRide.tip || 0)).toFixed(2)}
               </span>
             </div>
+
+            {trackedRide.status === 'arrived' && (
+              <div className="bg-amber-500/15 border border-amber-400/50 rounded-xl px-3.5 py-2.5 flex items-center gap-2.5 text-amber-200 text-xs font-bold">
+                <BellRing className="w-4 h-4 text-amber-300 shrink-0 animate-bounce" />
+                <span>{t.liveArrivedBanner}</span>
+              </div>
+            )}
 
             <div>
               <h2 className="text-base font-bold text-white">
@@ -1983,7 +2354,6 @@ export default function App() {
                             {t.driverCardLabel}
                           </span>
 
-                          {/* Círculo principal estilo Lyft */}
                           <div className="relative p-1.5 rounded-full bg-gradient-to-tr from-emerald-500 via-teal-400 to-sky-400 shadow-xl shadow-emerald-500/20">
                             {assignedPhoto ? (
                               <img
@@ -2019,6 +2389,22 @@ export default function App() {
                       </div>
                     )}
 
+                    {/* Botón Compartir viaje en vivo */}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleShareLiveTrip(trackedRide, {
+                          name: assignedName,
+                          vehicle: assignedVehicle,
+                          plate: assignedPlate
+                        })
+                      }
+                      className="w-full bg-slate-950 hover:bg-slate-800 text-sky-300 border border-sky-500/35 font-bold py-2.5 rounded-xl text-xs flex items-center justify-center gap-2 transition"
+                    >
+                      <Share2 className="w-4 h-4" />
+                      {t.shareTripBtn}
+                    </button>
+
                     {assignedPhone && (
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                         <a
@@ -2044,6 +2430,109 @@ export default function App() {
                   </div>
                 );
               })()}
+
+            {/* Calificación y Propina al completar el viaje */}
+            {trackedRide.status === 'completed' && (
+              <div className="bg-slate-950 border border-emerald-500/30 rounded-2xl p-4 space-y-3">
+                {trackedRide.rating || ratingSubmittedRideId === trackedRide.id ? (
+                  <div className="text-center space-y-1.5 py-2">
+                    <p className="text-xs font-bold text-emerald-400">{t.ratingSavedBadge}</p>
+                    <div className="flex justify-center gap-1">
+                      {[1, 2, 3, 4, 5].map((star) => (
+                        <Star
+                          key={star}
+                          className={`w-5 h-5 ${
+                            star <= (trackedRide.rating || ratingStars)
+                              ? 'text-amber-400 fill-amber-400'
+                              : 'text-slate-700'
+                          }`}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                ) : (
+                  <>
+                    <div className="text-center">
+                      <h3 className="text-sm font-bold text-white">{t.rateTitle}</h3>
+                      <p className="text-[11px] text-slate-400">{t.rateSubtitle}</p>
+                    </div>
+
+                    <div className="flex justify-center gap-2">
+                      {[1, 2, 3, 4, 5].map((star) => (
+                        <button
+                          key={star}
+                          type="button"
+                          onClick={() => setRatingStars(star)}
+                          className="p-1 transition hover:scale-110"
+                        >
+                          <Star
+                            className={`w-7 h-7 ${
+                              star <= ratingStars
+                                ? 'text-amber-400 fill-amber-400'
+                                : 'text-slate-600'
+                            }`}
+                          />
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label className="text-[11px] text-slate-400 block">
+                        {t.tipSectionLabel}
+                      </label>
+                      <div className="grid grid-cols-4 gap-1.5">
+                        {[0, 2, 5, 10].map((amt) => {
+                          const isSelected = customTipInput === '' && selectedTip === amt;
+                          return (
+                            <button
+                              key={amt}
+                              type="button"
+                              onClick={() => {
+                                setSelectedTip(amt);
+                                setCustomTipInput('');
+                              }}
+                              className={`py-2 rounded-lg text-xs font-bold border transition ${
+                                isSelected
+                                  ? 'bg-emerald-500 text-slate-950 border-emerald-400'
+                                  : 'bg-slate-900 border-slate-800 text-slate-300 hover:border-slate-700'
+                              }`}
+                            >
+                              {amt === 0 ? '$0' : `$${amt}`}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <input
+                        type="number"
+                        min="0"
+                        step="1"
+                        value={customTipInput}
+                        onChange={(e) => setCustomTipInput(e.target.value)}
+                        placeholder={t.customTipPlaceholder}
+                        className="w-full bg-slate-900 border border-slate-800 focus:border-emerald-500 rounded-xl px-3 py-2 text-xs text-white outline-none"
+                      />
+                    </div>
+
+                    <input
+                      type="text"
+                      value={ratingComment}
+                      onChange={(e) => setRatingComment(e.target.value)}
+                      placeholder={t.commentPlaceholder}
+                      className="w-full bg-slate-900 border border-slate-800 focus:border-emerald-500 rounded-xl px-3 py-2 text-xs text-white outline-none"
+                    />
+
+                    <button
+                      type="button"
+                      disabled={submittingRating}
+                      onClick={() => handleSubmitRatingAndTip(trackedRide)}
+                      className="w-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold py-2.5 rounded-xl text-xs transition"
+                    >
+                      {submittingRating ? t.savingRating : t.submitRatingBtn}
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
 
             {trackedRide.status === 'completed' || trackedRide.status === 'cancelled' ? (
               <button
