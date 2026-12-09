@@ -33,6 +33,9 @@ import {
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 
+// ---------------------------------------------------------------------------
+// Configuración de Leaflet y Supabase
+// ---------------------------------------------------------------------------
 delete L.Icon.Default.prototype._getIconUrl;
 L.Icon.Default.mergeOptions({
   iconRetinaUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon-2x.png',
@@ -45,6 +48,7 @@ const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
 const supabase = createClient(supabaseUrl, supabaseAnonKey);
 
 const DRIVER_SHARE = 0.85;
+const DEFAULT_COORDS = [41.3839, -72.9026];
 
 const COUNTRY_CODES = [
   { code: '1', label: '🇺🇸 +1 (USA)' },
@@ -56,6 +60,9 @@ const COUNTRY_CODES = [
   { code: '34', label: '🇪🇸 +34 (ESP)' }
 ];
 
+// ---------------------------------------------------------------------------
+// Diccionario EN / ES
+// ---------------------------------------------------------------------------
 const DRIVER_TEXT = {
   es: {
     loadingAuth: 'Cargando cuenta de conductor...',
@@ -239,6 +246,9 @@ const DRIVER_TEXT = {
   }
 };
 
+// ---------------------------------------------------------------------------
+// Funciones auxiliares de cálculo, formato, imágenes y ruteo OSRM
+// ---------------------------------------------------------------------------
 const calcDriverEarnings = (ride) => {
   const gross = Number(ride?.fare ?? ride?.price ?? 0) || 0;
   return +(gross * DRIVER_SHARE).toFixed(2);
@@ -296,13 +306,73 @@ const fetchOsrmLeg = async (fromCoords, toCoords) => {
   };
 };
 
+// Convierte fotos de iPhone/galería (HEIC o archivos grandes) a JPEG Blob seguro
+const prepareImageBlob = async (file) => {
+  if (!file) throw new Error('No se seleccionó ningún archivo.');
+
+  try {
+    const objectUrl = URL.createObjectURL(file);
+    const img = await new Promise((resolve, reject) => {
+      const image = new Image();
+      image.onload = () => resolve(image);
+      image.onerror = reject;
+      image.src = objectUrl;
+    });
+
+    const maxDim = 1080;
+    let { width, height } = img;
+    if (width > maxDim || height > maxDim) {
+      if (width > height) {
+        height = Math.round((height * maxDim) / width);
+        width = maxDim;
+      } else {
+        width = Math.round((width * maxDim) / height);
+        height = maxDim;
+      }
+    }
+
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(img, 0, 0, width, height);
+    URL.revokeObjectURL(objectUrl);
+
+    const jpegBlob = await new Promise((resolve) =>
+      canvas.toBlob((b) => resolve(b), 'image/jpeg', 0.85)
+    );
+
+    if (jpegBlob && jpegBlob.size > 0) {
+      return { blob: jpegBlob, ext: 'jpg', contentType: 'image/jpeg' };
+    }
+  } catch {
+    // Respaldo binario directo si el canvas no decodifica el formato
+  }
+
+  const buffer = await file.arrayBuffer();
+  if (!buffer || buffer.byteLength === 0) {
+    throw new Error('La foto está vacía o aún descargándose de iCloud. Intenta de nuevo.');
+  }
+
+  const fallbackType = file.type || 'image/jpeg';
+  const fallbackExt = (file.name.split('.').pop() || 'jpg').toLowerCase();
+  return {
+    blob: new Blob([buffer], { type: fallbackType }),
+    ext: fallbackExt,
+    contentType: fallbackType
+  };
+};
+
+// ---------------------------------------------------------------------------
+// Componente principal
+// ---------------------------------------------------------------------------
 export default function App() {
+  // Idioma
   const [lang, setLang] = useState(() => {
     const saved = localStorage.getItem('transy_driver_lang');
     if (saved === 'en' || saved === 'es') return saved;
     return navigator.language?.toLowerCase().startsWith('es') ? 'es' : 'en';
   });
-
   const t = DRIVER_TEXT[lang];
 
   const changeLang = (nextLang) => {
@@ -310,6 +380,7 @@ export default function App() {
     localStorage.setItem('transy_driver_lang', nextLang);
   };
 
+  // Autenticación
   const [session, setSession] = useState(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [authMode, setAuthMode] = useState('login');
@@ -318,7 +389,6 @@ export default function App() {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
-
   const [regName, setRegName] = useState('');
   const [regCountry, setRegCountry] = useState('1');
   const [regPhone, setRegPhone] = useState('');
@@ -328,26 +398,27 @@ export default function App() {
   const [regProfilePhotoPreview, setRegProfilePhotoPreview] = useState('');
   const [regVehiclePhotoFile, setRegVehiclePhotoFile] = useState(null);
   const [regVehiclePhotoPreview, setRegVehiclePhotoPreview] = useState('');
-
   const [authError, setAuthError] = useState('');
   const [submittingAuth, setSubmittingAuth] = useState(false);
 
+  // Perfil y fotos
   const [driverProfile, setDriverProfile] = useState(null);
   const [editingProfile, setEditingProfile] = useState(false);
   const [editCountry, setEditCountry] = useState('1');
   const [editLocalPhone, setEditLocalPhone] = useState('');
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
 
-  // Modal de ganancias (Hoy / Semana / Mes) + retiro de prueba en Supabase
+  // Ganancias y retiros
   const [showEarningsModal, setShowEarningsModal] = useState(false);
-  const [earningsPeriod, setEarningsPeriod] = useState('day'); // 'day' | 'week' | 'month'
+  const [earningsPeriod, setEarningsPeriod] = useState('day');
   const [payouts, setPayouts] = useState([]);
-  const [payoutDestinationType, setPayoutDestinationType] = useState('debit_card'); // 'debit_card' | 'bank_account'
+  const [payoutDestinationType, setPayoutDestinationType] = useState('debit_card');
   const [payoutAmount, setPayoutAmount] = useState('');
   const [sendingPayout, setSendingPayout] = useState(false);
   const [payoutMessage, setPayoutMessage] = useState('');
   const [payoutError, setPayoutError] = useState('');
 
+  // Estado operativo, viajes y GPS
   const [isOnline, setIsOnline] = useState(
     () => localStorage.getItem('transy_driver_online') !== '0'
   );
@@ -355,18 +426,22 @@ export default function App() {
   const [loading, setLoading] = useState(false);
   const [dbError, setDbError] = useState(null);
   const [gpsStatus, setGpsStatus] = useState(() => DRIVER_TEXT.es.gpsSearching);
-  const [driverCoords, setDriverCoords] = useState([41.3839, -72.9026]);
+  const [driverCoords, setDriverCoords] = useState(DEFAULT_COORDS);
   const [tripMetrics, setTripMetrics] = useState({
     pickupLeg: null,
     tripLeg: null,
   });
 
+  // Referencias de mapa Leaflet
   const mapContainerRef = useRef(null);
   const mapInstanceRef = useRef(null);
   const driverMarkerRef = useRef(null);
   const routeLayerRef = useRef(null);
   const lastRouteKeyRef = useRef('');
 
+  // -------------------------------------------------------------------------
+  // Efectos: Sesión, perfil, viajes, retiros y GPS
+  // -------------------------------------------------------------------------
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => {
       setSession(data.session);
@@ -454,20 +529,85 @@ export default function App() {
         setPayouts(data);
       }
     } catch {
-      // Si la tabla aún no existe, se mantiene en [] sin bloquear la vista
+      // Mantiene el historial vacío si aún no existe la tabla
     }
   };
 
+  const fetchRides = async () => {
+    setLoading(true);
+    const { data, error } = await supabase
+      .from('rides')
+      .select('*')
+      .order('created_at', { ascending: false });
+
+    if (error) {
+      setDbError(error.message);
+    } else {
+      setDbError(null);
+      setRides(data || []);
+    }
+    setLoading(false);
+  };
+
+  useEffect(() => {
+    if (!session?.user) return;
+    loadDriverProfile(session.user.id, session.user.user_metadata);
+    fetchRides();
+    fetchPayouts(session.user.id);
+
+    const channel = supabase
+      .channel('rides-realtime-driver')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'rides' },
+        () => fetchRides()
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [session?.user?.id]);
+
+  useEffect(() => {
+    if (!session?.user || !navigator.geolocation) return;
+
+    const watchId = navigator.geolocation.watchPosition(
+      (pos) => {
+        const coords = [pos.coords.latitude, pos.coords.longitude];
+        setDriverCoords(coords);
+        setGpsStatus(t.gpsLive);
+      },
+      () => {
+        setGpsStatus(t.gpsApprox);
+      },
+      { enableHighAccuracy: true, maximumAge: 5000, timeout: 10000 }
+    );
+
+    return () => navigator.geolocation.clearWatch(watchId);
+  }, [session?.user?.id, lang]);
+
+  // -------------------------------------------------------------------------
+  // Manejadores de autenticación, fotos y perfil
+  // -------------------------------------------------------------------------
   const uploadDriverAsset = async (uid, file, prefix) => {
-    const ext = file.name.split('.').pop() || 'jpg';
+    const { blob, ext, contentType } = await prepareImageBlob(file);
     const filePath = `${uid}/${prefix}-${Date.now()}.${ext}`;
+
     const { error: uploadErr } = await supabase.storage
       .from('driver-photos')
-      .upload(filePath, file, { upsert: true });
+      .upload(filePath, blob, {
+        upsert: true,
+        contentType,
+        cacheControl: '3600'
+      });
+
     if (uploadErr) throw uploadErr;
+
     const { data: publicData } = supabase.storage
       .from('driver-photos')
       .getPublicUrl(filePath);
+
     return publicData.publicUrl;
   };
 
@@ -582,6 +722,7 @@ export default function App() {
       setDbError(t.uploadPhotoErrorPrefix + err.message);
     } finally {
       setUploadingPhoto(false);
+      e.target.value = '';
     }
   };
 
@@ -628,68 +769,9 @@ export default function App() {
     localStorage.setItem('transy_driver_online', next ? '1' : '0');
   };
 
-  const handleRecenterMap = () => {
-    if (!mapInstanceRef.current || !driverCoords) return;
-    mapInstanceRef.current.flyTo(driverCoords, 15, {
-      animate: true,
-      duration: 0.8
-    });
-  };
-
-  const fetchRides = async () => {
-    setLoading(true);
-    const { data, error } = await supabase
-      .from('rides')
-      .select('*')
-      .order('created_at', { ascending: false });
-
-    if (error) {
-      setDbError(error.message);
-    } else {
-      setDbError(null);
-      setRides(data || []);
-    }
-    setLoading(false);
-  };
-
-  useEffect(() => {
-    if (!session?.user) return;
-    loadDriverProfile(session.user.id, session.user.user_metadata);
-    fetchRides();
-    fetchPayouts(session.user.id);
-
-    const channel = supabase
-      .channel('rides-realtime-driver')
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'rides' },
-        () => fetchRides()
-      )
-      .subscribe();
-
-    return () => {
-      supabase.removeChannel(channel);
-    };
-  }, [session?.user?.id]);
-
-  useEffect(() => {
-    if (!session?.user || !navigator.geolocation) return;
-
-    const watchId = navigator.geolocation.watchPosition(
-      (pos) => {
-        const coords = [pos.coords.latitude, pos.coords.longitude];
-        setDriverCoords(coords);
-        setGpsStatus(t.gpsLive);
-      },
-      () => {
-        setGpsStatus(t.gpsApprox);
-      },
-      { enableHighAccuracy: true, maximumAge: 5000, timeout: 10000 }
-    );
-
-    return () => navigator.geolocation.clearWatch(watchId);
-  }, [session?.user?.id, lang]);
-
+  // -------------------------------------------------------------------------
+  // Ganancias por periodo y retiro de prueba
+  // -------------------------------------------------------------------------
   const userId = session?.user?.id;
 
   const myCompletedRides = useMemo(
@@ -703,11 +785,10 @@ export default function App() {
   const earningsBreakdown = useMemo(() => {
     const now = new Date();
     const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-    const dayOfWeek = now.getDay(); // 0 = domingo
     const startOfWeek = new Date(
       now.getFullYear(),
       now.getMonth(),
-      now.getDate() - dayOfWeek
+      now.getDate() - now.getDay()
     );
     const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
 
@@ -749,7 +830,6 @@ export default function App() {
     +(earningsBreakdown.allTime - totalWithdrawn).toFixed(2)
   );
 
-  // Opción 1: registra el retiro directo en Supabase (driver_payouts) para pruebas
   const handleInstantCashout = async (e) => {
     e.preventDefault();
     setPayoutError('');
@@ -799,6 +879,9 @@ export default function App() {
     }
   };
 
+  // -------------------------------------------------------------------------
+  // Helpers de viajes y mapa
+  // -------------------------------------------------------------------------
   const getPickupText = (r) =>
     r?.pickup_address ||
     r?.origin_address ||
@@ -868,6 +951,14 @@ export default function App() {
     return `https://www.google.com/maps/dir/?api=1&destination=${target}&travelmode=driving`;
   };
 
+  const handleRecenterMap = () => {
+    if (!mapInstanceRef.current || !driverCoords) return;
+    mapInstanceRef.current.flyTo(driverCoords, 15, {
+      animate: true,
+      duration: 0.8
+    });
+  };
+
   const activeRide = rides.find(
     (r) =>
       ['accepted', 'arrived', 'in_progress'].includes(r.status) &&
@@ -886,6 +977,7 @@ export default function App() {
   const targetPickupLabel = getPickupText(targetRide);
   const targetDropoffLabel = getDropoffText(targetRide);
 
+  // Enviar GPS en vivo durante viaje activo
   useEffect(() => {
     if (!session?.user || !activeRide?.id) return;
     const [lat, lng] = driverCoords || [];
@@ -903,6 +995,7 @@ export default function App() {
       });
   }, [session?.user?.id, activeRide?.id, driverCoords?.[0], driverCoords?.[1]]);
 
+  // Inicializar y actualizar marcador en Leaflet
   useEffect(() => {
     if (!session?.user || !mapContainerRef.current) return;
 
@@ -934,6 +1027,7 @@ export default function App() {
     }
   }, [session?.user, driverCoords]);
 
+  // Dibujar ruta OSRM
   useEffect(() => {
     if (!session?.user || !mapInstanceRef.current || !routeLayerRef.current) return;
 
@@ -1113,6 +1207,9 @@ export default function App() {
     }
   };
 
+  // -------------------------------------------------------------------------
+  // Vistas de carga y autenticación
+  // -------------------------------------------------------------------------
   const renderLangSwitch = () => (
     <div className="flex bg-slate-950 p-0.5 rounded-lg border border-slate-800 text-[11px] font-bold shrink-0">
       <button
@@ -1427,6 +1524,9 @@ export default function App() {
     );
   }
 
+  // -------------------------------------------------------------------------
+  // Vista principal del conductor
+  // -------------------------------------------------------------------------
   const isEnRouteToPickup = activeRide?.status === 'accepted' || activeRide?.status === 'arrived';
   const navCoords = activeRide
     ? isEnRouteToPickup
@@ -1447,6 +1547,7 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col">
+      {/* Encabezado */}
       <header className="border-b border-slate-800 bg-slate-900/95 backdrop-blur sticky top-0 z-20">
         <div className="max-w-2xl mx-auto px-4 py-2.5 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -1516,6 +1617,7 @@ export default function App() {
       </header>
 
       <main className="max-w-2xl w-full mx-auto px-4 py-3.5 space-y-3.5 flex-1">
+        {/* Formulario de Perfil y Vehículo */}
         {editingProfile && driverProfile && (
           <form
             onSubmit={handleSaveProfile}
@@ -1646,6 +1748,7 @@ export default function App() {
           </form>
         )}
 
+        {/* Alerta de error */}
         {dbError && (
           <div className="bg-rose-950/60 border border-rose-500/40 text-rose-300 text-xs p-3 rounded-xl flex items-center gap-2">
             <AlertCircle className="w-4 h-4 shrink-0" />
@@ -1653,6 +1756,7 @@ export default function App() {
           </div>
         )}
 
+        {/* Mapa */}
         <div className="rounded-2xl overflow-hidden border border-slate-800 h-44 relative bg-slate-950">
           <div ref={mapContainerRef} className="w-full h-full z-0" />
           <button
@@ -1665,6 +1769,7 @@ export default function App() {
           </button>
         </div>
 
+        {/* Resumen superior y acceso a Ganancias */}
         <div className="flex items-center justify-between text-xs text-slate-400 px-1">
           <span className="font-bold text-slate-200 uppercase tracking-wider">
             {activeRide
@@ -1687,6 +1792,7 @@ export default function App() {
           </button>
         </div>
 
+        {/* Modal de Ganancias (Hoy / Semana / Mes) y Retiro */}
         {showEarningsModal && (
           <div
             onClick={() => setShowEarningsModal(false)}
@@ -1855,6 +1961,7 @@ export default function App() {
           </div>
         )}
 
+        {/* Viaje activo, estado vacío o lista de solicitudes */}
         {activeRide ? (
           <div className="bg-slate-900 border border-sky-500/40 rounded-2xl p-4 space-y-3.5">
             <div className="flex items-start justify-between gap-3">
