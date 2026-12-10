@@ -36,6 +36,9 @@ import {
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 
+// ---------------------------------------------------------------------------
+// Configuración de Leaflet, Supabase y constantes
+// ---------------------------------------------------------------------------
 delete L.Icon.Default.prototype._getIconUrl;
 L.Icon.Default.mergeOptions({
   iconRetinaUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon-2x.png',
@@ -61,6 +64,9 @@ const COUNTRY_CODES = [
   { code: '34', label: '🇪🇸 +34 (ESP)' }
 ];
 
+// ---------------------------------------------------------------------------
+// Diccionario EN / ES
+// ---------------------------------------------------------------------------
 const DRIVER_TEXT = {
   es: {
     loadingAuth: 'Cargando cuenta de conductor...',
@@ -105,6 +111,7 @@ const DRIVER_TEXT = {
     enablePushTitle: 'Activar alertas en segundo plano',
     pushActiveBadge: 'Alertas activas',
     pushIosHint: 'En iPhone, primero agrega esta app a tu Pantalla de Inicio para recibir notificaciones.',
+    pushMissingKey: 'Falta VITE_VAPID_PUBLIC_KEY en Vercel para suscribir este dispositivo.',
     myProfileTitle: 'Perfil y Vehículo',
     uploadingPhoto: 'Subiendo foto...',
     uploadPhotoErrorPrefix: 'Error al subir foto: ',
@@ -204,6 +211,7 @@ const DRIVER_TEXT = {
     enablePushTitle: 'Enable background push alerts',
     pushActiveBadge: 'Alerts active',
     pushIosHint: 'On iPhone, add this app to your Home Screen first to enable push notifications.',
+    pushMissingKey: 'Missing VITE_VAPID_PUBLIC_KEY in Vercel to subscribe this device.',
     myProfileTitle: 'Profile & Vehicle',
     uploadingPhoto: 'Uploading photo...',
     uploadPhotoErrorPrefix: 'Photo upload error: ',
@@ -262,6 +270,9 @@ const DRIVER_TEXT = {
   }
 };
 
+// ---------------------------------------------------------------------------
+// Funciones auxiliares (Push, tarifas, formato, rutas OSRM e imágenes)
+// ---------------------------------------------------------------------------
 function urlBase64ToUint8Array(base64String) {
   const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
   const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
@@ -408,7 +419,11 @@ const prepareImageBlob = async (file) => {
   };
 };
 
+// ---------------------------------------------------------------------------
+// Componente principal
+// ---------------------------------------------------------------------------
 export default function App() {
+  // Idioma
   const [lang, setLang] = useState(() => {
     const saved = localStorage.getItem('transy_driver_lang');
     if (saved === 'en' || saved === 'es') return saved;
@@ -421,6 +436,7 @@ export default function App() {
     localStorage.setItem('transy_driver_lang', nextLang);
   };
 
+  // Sesión y formulario de acceso/registro
   const [session, setSession] = useState(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [authMode, setAuthMode] = useState('login');
@@ -441,21 +457,24 @@ export default function App() {
   const [authError, setAuthError] = useState('');
   const [submittingAuth, setSubmittingAuth] = useState(false);
 
+  // Perfil y edición del conductor
   const [driverProfile, setDriverProfile] = useState(null);
   const [editingProfile, setEditingProfile] = useState(false);
   const [editCountry, setEditCountry] = useState('1');
   const [editLocalPhone, setEditLocalPhone] = useState('');
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
 
-  // Push en segundo plano
+  // Notificaciones Push en segundo plano
   const [pushReady, setPushReady] = useState(false);
+  const [pushNotice, setPushNotice] = useState('');
 
-  // Calificar al pasajero tras terminar viaje
+  // Calificación al pasajero al completar viaje
   const [ratingTargetRide, setRatingTargetRide] = useState(null);
   const [passengerStars, setPassengerStars] = useState(5);
   const [passengerNote, setPassengerNote] = useState('');
   const [savingPassengerRating, setSavingPassengerRating] = useState(false);
 
+  // Ganancias y retiros
   const [showEarningsModal, setShowEarningsModal] = useState(false);
   const [earningsPeriod, setEarningsPeriod] = useState('day');
   const [payouts, setPayouts] = useState([]);
@@ -465,6 +484,7 @@ export default function App() {
   const [payoutMessage, setPayoutMessage] = useState('');
   const [payoutError, setPayoutError] = useState('');
 
+  // Estado operativo, viajes y GPS
   const [isOnline, setIsOnline] = useState(
     () => localStorage.getItem('transy_driver_online') !== '0'
   );
@@ -478,6 +498,7 @@ export default function App() {
     tripLeg: null,
   });
 
+  // Referencias del mapa Leaflet y control de eventos
   const mapContainerRef = useRef(null);
   const mapInstanceRef = useRef(null);
   const driverMarkerRef = useRef(null);
@@ -485,6 +506,9 @@ export default function App() {
   const lastRouteKeyRef = useRef('');
   const knownPendingIdsRef = useRef(new Set());
 
+  // -------------------------------------------------------------------------
+  // Efectos: Sesión, Push, perfil, viajes, retiros y GPS
+  // -------------------------------------------------------------------------
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => {
       setSession(data.session);
@@ -498,11 +522,16 @@ export default function App() {
     return () => listener.subscription.unsubscribe();
   }, []);
 
-  // Registrar Service Worker y suscripción Web Push
   const registerDriverPush = async (interactive = false) => {
+    setPushNotice('');
     try {
       if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
-        if (interactive) alert(t.pushIosHint);
+        if (interactive) setPushNotice(t.pushIosHint);
+        return;
+      }
+
+      if (!vapidPublicKey) {
+        if (interactive) setPushNotice(t.pushMissingKey);
         return;
       }
 
@@ -513,13 +542,16 @@ export default function App() {
           ? 'granted'
           : await Notification.requestPermission();
 
-      if (permission !== 'granted') return;
+      if (permission !== 'granted') {
+        if (interactive) setPushNotice(t.pushIosHint);
+        return;
+      }
 
       const reg = await navigator.serviceWorker.register('/sw.js');
       await navigator.serviceWorker.ready;
 
       let sub = await reg.pushManager.getSubscription();
-      if (!sub && vapidPublicKey) {
+      if (!sub) {
         sub = await reg.pushManager.subscribe({
           userVisibleOnly: true,
           applicationServerKey: urlBase64ToUint8Array(vapidPublicKey)
@@ -528,7 +560,7 @@ export default function App() {
 
       if (sub && session?.user?.id) {
         const jsonSub = sub.toJSON();
-        await supabase.from('push_subscriptions').upsert(
+        const { error: upsertErr } = await supabase.from('push_subscriptions').upsert(
           {
             user_id: session.user.id,
             app_role: 'driver',
@@ -539,10 +571,13 @@ export default function App() {
           },
           { onConflict: 'endpoint' }
         );
+
+        if (upsertErr) throw upsertErr;
         setPushReady(true);
       }
     } catch (err) {
       console.error('Error registrando push en driver:', err);
+      setPushNotice(err?.message || 'Error al registrar notificaciones push.');
     }
   };
 
@@ -638,7 +673,6 @@ export default function App() {
     } else {
       setDbError(null);
       const list = data || [];
-      // Sonido cuando entra una nueva solicitud pendiente mientras está en línea
       const pendingList = list.filter((r) => ['pending', 'requested'].includes(r.status));
       if (knownPendingIdsRef.current.size > 0 && isOnline) {
         const hasNewPending = pendingList.some((r) => !knownPendingIdsRef.current.has(r.id));
@@ -690,6 +724,9 @@ export default function App() {
     return () => navigator.geolocation.clearWatch(watchId);
   }, [session?.user?.id, lang]);
 
+  // -------------------------------------------------------------------------
+  // Acciones de perfil, fotos, ganancias y estado de viaje
+  // -------------------------------------------------------------------------
   const uploadDriverAsset = async (uid, file, prefix) => {
     const { blob, ext, contentType } = await prepareImageBlob(file);
     const filePath = `${uid}/${prefix}-${Date.now()}.${ext}`;
@@ -1053,6 +1090,9 @@ export default function App() {
     });
   };
 
+  // -------------------------------------------------------------------------
+  // Mapa, rutas OSRM y sincronización de GPS en viaje activo
+  // -------------------------------------------------------------------------
   const activeRide = rides.find(
     (r) =>
       ['accepted', 'arrived', 'in_progress'].includes(r.status) &&
@@ -1351,6 +1391,9 @@ export default function App() {
     fetchRides();
   };
 
+  // -------------------------------------------------------------------------
+  // Vistas de carga y autenticación
+  // -------------------------------------------------------------------------
   const renderLangSwitch = () => (
     <div className="flex bg-slate-950 p-0.5 rounded-lg border border-slate-800 text-[11px] font-bold shrink-0">
       <button
@@ -1665,6 +1708,9 @@ export default function App() {
     );
   }
 
+  // -------------------------------------------------------------------------
+  // Vista principal del conductor
+  // -------------------------------------------------------------------------
   const isEnRouteToPickup = activeRide?.status === 'accepted' || activeRide?.status === 'arrived';
   const navCoords = activeRide
     ? isEnRouteToPickup
@@ -1685,6 +1731,7 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col">
+      {/* Encabezado */}
       <header className="border-b border-slate-800 bg-slate-900/95 backdrop-blur sticky top-0 z-20">
         <div className="max-w-2xl mx-auto px-4 py-2.5 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -1829,6 +1876,175 @@ export default function App() {
         </div>
       )}
 
+      {/* Modal de ganancias y retiros */}
+      {showEarningsModal && (
+        <div
+          onClick={() => setShowEarningsModal(false)}
+          className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-2xl space-y-4"
+          >
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Wallet className="w-5 h-5 text-emerald-400" />
+                <h2 className="text-base font-bold text-white">{t.earningsTitle}</h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowEarningsModal(false)}
+                className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-3 gap-1.5 bg-slate-950 p-1 rounded-xl border border-slate-800 text-xs font-bold">
+              <button
+                type="button"
+                onClick={() => setEarningsPeriod('day')}
+                className={`py-2 rounded-lg transition ${
+                  earningsPeriod === 'day'
+                    ? 'bg-emerald-500 text-slate-950'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                {t.tabDay}
+              </button>
+              <button
+                type="button"
+                onClick={() => setEarningsPeriod('week')}
+                className={`py-2 rounded-lg transition ${
+                  earningsPeriod === 'week'
+                    ? 'bg-emerald-500 text-slate-950'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                {t.tabWeek}
+              </button>
+              <button
+                type="button"
+                onClick={() => setEarningsPeriod('month')}
+                className={`py-2 rounded-lg transition ${
+                  earningsPeriod === 'month'
+                    ? 'bg-emerald-500 text-slate-950'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                {t.tabMonth}
+              </button>
+            </div>
+
+            <div className="bg-slate-950 border border-slate-800 rounded-xl p-4 text-center space-y-1">
+              <span className="text-[11px] uppercase tracking-wider text-slate-400 font-semibold block">
+                {earningsPeriod === 'day'
+                  ? t.tabDay
+                  : earningsPeriod === 'week'
+                  ? t.tabWeek
+                  : t.tabMonth}
+              </span>
+              <p className="text-3xl font-black text-emerald-400">
+                ${currentPeriodData.amount.toFixed(2)}
+              </p>
+              <p className="text-xs text-slate-400">
+                {t.tripsInPeriod(currentPeriodData.count)}
+              </p>
+            </div>
+
+            <div className="flex items-center justify-between bg-emerald-950/30 border border-emerald-500/30 rounded-xl px-3.5 py-2.5 text-xs">
+              <span className="text-slate-300 font-medium">{t.availableBalanceLabel}</span>
+              <strong className="text-base font-extrabold text-emerald-400">
+                ${availableBalance.toFixed(2)}
+              </strong>
+            </div>
+
+            <form onSubmit={handleInstantCashout} className="space-y-3 pt-1">
+              <div>
+                <label className="block text-xs text-slate-400 mb-1">
+                  {t.destinationTypeLabel}
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setPayoutDestinationType('debit_card')}
+                    className={`py-2 px-3 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 transition ${
+                      payoutDestinationType === 'debit_card'
+                        ? 'bg-sky-500/20 border-sky-500 text-sky-300'
+                        : 'bg-slate-950 border-slate-800 text-slate-400'
+                    }`}
+                  >
+                    <CreditCard className="w-3.5 h-3.5" />
+                    {t.debitCardOption}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPayoutDestinationType('bank_account')}
+                    className={`py-2 px-3 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 transition ${
+                      payoutDestinationType === 'bank_account'
+                        ? 'bg-sky-500/20 border-sky-500 text-sky-300'
+                        : 'bg-slate-950 border-slate-800 text-slate-400'
+                    }`}
+                  >
+                    <Building2 className="w-3.5 h-3.5" />
+                    {t.bankAccountOption}
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="text-xs text-slate-400">{t.payoutAmountLabel}</label>
+                  <button
+                    type="button"
+                    onClick={() => setPayoutAmount(availableBalance.toFixed(2))}
+                    className="text-[11px] font-bold text-emerald-400 hover:underline"
+                  >
+                    MAX (${availableBalance.toFixed(2)})
+                  </button>
+                </div>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0.01"
+                  max={availableBalance}
+                  value={payoutAmount}
+                  onChange={(e) => setPayoutAmount(e.target.value)}
+                  placeholder="0.00"
+                  className="w-full bg-slate-950 border border-slate-800 focus:border-emerald-500 rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
+                />
+              </div>
+
+              <p className="text-[11px] text-slate-400 flex items-center gap-1.5">
+                <Zap className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                <span>{t.instantArrivalNote}</span>
+              </p>
+
+              {payoutError && (
+                <p className="text-xs text-rose-400 bg-rose-950/50 border border-rose-500/30 p-2.5 rounded-xl">
+                  {payoutError}
+                </p>
+              )}
+
+              {payoutMessage && (
+                <p className="text-xs text-emerald-300 bg-emerald-950/50 border border-emerald-500/30 p-2.5 rounded-xl">
+                  {payoutMessage}
+                </p>
+              )}
+
+              <button
+                type="submit"
+                disabled={sendingPayout || availableBalance <= 0}
+                className="w-full bg-emerald-500 hover:bg-emerald-400 disabled:opacity-45 text-slate-950 font-bold py-3 rounded-xl flex items-center justify-center gap-2 transition text-sm"
+              >
+                <Zap className="w-4 h-4" />
+                {sendingPayout ? t.sendingPayout : t.sendNowBtn}
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+
       <main className="max-w-2xl w-full mx-auto px-4 py-3.5 space-y-3.5 flex-1">
         {editingProfile && driverProfile && (
           <form
@@ -1960,6 +2176,19 @@ export default function App() {
           </form>
         )}
 
+        {pushNotice && (
+          <div className="bg-amber-950/70 border border-amber-500/40 text-amber-200 text-xs p-3 rounded-xl flex items-center justify-between gap-2">
+            <span>{pushNotice}</span>
+            <button
+              type="button"
+              onClick={() => setPushNotice('')}
+              className="text-amber-300 hover:text-white"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        )}
+
         {dbError && (
           <div className="bg-rose-950/60 border border-rose-500/40 text-rose-300 text-xs p-3 rounded-xl flex items-center gap-2">
             <AlertCircle className="w-4 h-4 shrink-0" />
@@ -1967,6 +2196,7 @@ export default function App() {
           </div>
         )}
 
+        {/* Mapa de ruta y posición */}
         <div className="rounded-2xl overflow-hidden border border-slate-800 h-44 relative bg-slate-950">
           <div ref={mapContainerRef} className="w-full h-full z-0" />
           <button
@@ -1979,6 +2209,7 @@ export default function App() {
           </button>
         </div>
 
+        {/* Resumen de ganancias y viajes completados */}
         <div className="flex items-center justify-between text-xs text-slate-400 px-1">
           <span className="font-bold text-slate-200 uppercase tracking-wider">
             {activeRide
@@ -2001,174 +2232,7 @@ export default function App() {
           </button>
         </div>
 
-        {showEarningsModal && (
-          <div
-            onClick={() => setShowEarningsModal(false)}
-            className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4"
-          >
-            <div
-              onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-2xl space-y-4"
-            >
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <Wallet className="w-5 h-5 text-emerald-400" />
-                  <h2 className="text-base font-bold text-white">{t.earningsTitle}</h2>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setShowEarningsModal(false)}
-                  className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              <div className="grid grid-cols-3 gap-1.5 bg-slate-950 p-1 rounded-xl border border-slate-800 text-xs font-bold">
-                <button
-                  type="button"
-                  onClick={() => setEarningsPeriod('day')}
-                  className={`py-2 rounded-lg transition ${
-                    earningsPeriod === 'day'
-                      ? 'bg-emerald-500 text-slate-950'
-                      : 'text-slate-400 hover:text-white'
-                  }`}
-                >
-                  {t.tabDay}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setEarningsPeriod('week')}
-                  className={`py-2 rounded-lg transition ${
-                    earningsPeriod === 'week'
-                      ? 'bg-emerald-500 text-slate-950'
-                      : 'text-slate-400 hover:text-white'
-                  }`}
-                >
-                  {t.tabWeek}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setEarningsPeriod('month')}
-                  className={`py-2 rounded-lg transition ${
-                    earningsPeriod === 'month'
-                      ? 'bg-emerald-500 text-slate-950'
-                      : 'text-slate-400 hover:text-white'
-                  }`}
-                >
-                  {t.tabMonth}
-                </button>
-              </div>
-
-              <div className="bg-slate-950 border border-slate-800 rounded-xl p-4 text-center space-y-1">
-                <span className="text-[11px] uppercase tracking-wider text-slate-400 font-semibold block">
-                  {earningsPeriod === 'day'
-                    ? t.tabDay
-                    : earningsPeriod === 'week'
-                    ? t.tabWeek
-                    : t.tabMonth}
-                </span>
-                <p className="text-3xl font-black text-emerald-400">
-                  ${currentPeriodData.amount.toFixed(2)}
-                </p>
-                <p className="text-xs text-slate-400">
-                  {t.tripsInPeriod(currentPeriodData.count)}
-                </p>
-              </div>
-
-              <div className="flex items-center justify-between bg-emerald-950/30 border border-emerald-500/30 rounded-xl px-3.5 py-2.5 text-xs">
-                <span className="text-slate-300 font-medium">{t.availableBalanceLabel}</span>
-                <strong className="text-base font-extrabold text-emerald-400">
-                  ${availableBalance.toFixed(2)}
-                </strong>
-              </div>
-
-              <form onSubmit={handleInstantCashout} className="space-y-3 pt-1">
-                <div>
-                  <label className="block text-xs text-slate-400 mb-1">
-                    {t.destinationTypeLabel}
-                  </label>
-                  <div className="grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setPayoutDestinationType('debit_card')}
-                      className={`py-2 px-3 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 transition ${
-                        payoutDestinationType === 'debit_card'
-                          ? 'bg-sky-500/20 border-sky-500 text-sky-300'
-                          : 'bg-slate-950 border-slate-800 text-slate-400'
-                      }`}
-                    >
-                      <CreditCard className="w-3.5 h-3.5" />
-                      {t.debitCardOption}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setPayoutDestinationType('bank_account')}
-                      className={`py-2 px-3 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 transition ${
-                        payoutDestinationType === 'bank_account'
-                          ? 'bg-sky-500/20 border-sky-500 text-sky-300'
-                          : 'bg-slate-950 border-slate-800 text-slate-400'
-                      }`}
-                    >
-                      <Building2 className="w-3.5 h-3.5" />
-                      {t.bankAccountOption}
-                    </button>
-                  </div>
-                </div>
-
-                <div>
-                  <div className="flex items-center justify-between mb-1">
-                    <label className="text-xs text-slate-400">{t.payoutAmountLabel}</label>
-                    <button
-                      type="button"
-                      onClick={() => setPayoutAmount(availableBalance.toFixed(2))}
-                      className="text-[11px] font-bold text-emerald-400 hover:underline"
-                    >
-                      MAX (${availableBalance.toFixed(2)})
-                    </button>
-                  </div>
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="0.01"
-                    max={availableBalance}
-                    value={payoutAmount}
-                    onChange={(e) => setPayoutAmount(e.target.value)}
-                    placeholder="0.00"
-                    className="w-full bg-slate-950 border border-slate-800 focus:border-emerald-500 rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
-                  />
-                </div>
-
-                <p className="text-[11px] text-slate-400 flex items-center gap-1.5">
-                  <Zap className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                  <span>{t.instantArrivalNote}</span>
-                </p>
-
-                {payoutError && (
-                  <p className="text-xs text-rose-400 bg-rose-950/50 border border-rose-500/30 p-2.5 rounded-xl">
-                    {payoutError}
-                  </p>
-                )}
-
-                {payoutMessage && (
-                  <p className="text-xs text-emerald-300 bg-emerald-950/50 border border-emerald-500/30 p-2.5 rounded-xl">
-                    {payoutMessage}
-                  </p>
-                )}
-
-                <button
-                  type="submit"
-                  disabled={sendingPayout || availableBalance <= 0}
-                  className="w-full bg-emerald-500 hover:bg-emerald-400 disabled:opacity-45 text-slate-950 font-bold py-3 rounded-xl flex items-center justify-center gap-2 transition text-sm"
-                >
-                  <Zap className="w-4 h-4" />
-                  {sendingPayout ? t.sendingPayout : t.sendNowBtn}
-                </button>
-              </form>
-            </div>
-          </div>
-        )}
-
+        {/* Viaje activo o solicitudes disponibles */}
         {activeRide ? (
           <div className="bg-slate-900 border border-sky-500/40 rounded-2xl p-4 space-y-3.5">
             <div className="flex items-start justify-between gap-3">
@@ -2282,7 +2346,6 @@ export default function App() {
               </div>
             </div>
 
-            {/* Secuencia de pasos: 1) Ir hasta el pasajero -> 2) Iniciar Viaje -> 3) Terminar Viaje */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               {activeRide.status === 'accepted' && (
                 <button
