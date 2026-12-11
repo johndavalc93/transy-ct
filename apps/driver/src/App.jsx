@@ -551,12 +551,16 @@ export default function App() {
       await navigator.serviceWorker.ready;
 
       let sub = await reg.pushManager.getSubscription();
-      if (!sub) {
-        sub = await reg.pushManager.subscribe({
-          userVisibleOnly: true,
-          applicationServerKey: urlBase64ToUint8Array(vapidPublicKey)
-        });
-      }
+if (sub && interactive) {
+  await sub.unsubscribe();
+  sub = null;
+}
+if (!sub && vapidPublicKey) {
+  sub = await reg.pushManager.subscribe({
+    userVisibleOnly: true,
+    applicationServerKey: urlBase64ToUint8Array(vapidPublicKey)
+  });
+}
 
       if (sub && session?.user?.id) {
         const jsonSub = sub.toJSON();
