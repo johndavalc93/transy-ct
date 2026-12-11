@@ -30,7 +30,6 @@ import {
   X,
   Building2,
   Bell,
-  BellRing,
   Star
 } from 'lucide-react';
 import L from 'leaflet';
@@ -147,7 +146,10 @@ const DRIVER_TEXT = {
     waitingRides: 'Esperando solicitudes...',
     offlineNotice: 'Estás offline. Activa EN LÍNEA para recibir viajes.',
     toPickupShort: 'Recogida',
-    totalTripShort: 'Destino',
+    totalTripShort: 'Viaje',
+    totalCombinedShort: 'Total',
+    pickupLabel: 'Recogida',
+    dropoffLabel: 'Destino',
     acceptRideBtn: 'Aceptar Viaje',
     originFallback: 'Origen no especificado',
     dropoffFallback: 'Destino no especificado',
@@ -252,7 +254,10 @@ const DRIVER_TEXT = {
     waitingRides: 'Waiting for requests...',
     offlineNotice: 'You are offline. Switch to ONLINE to receive rides.',
     toPickupShort: 'Pickup',
-    totalTripShort: 'Dropoff',
+    totalTripShort: 'Trip',
+    totalCombinedShort: 'Total',
+    pickupLabel: 'Pickup',
+    dropoffLabel: 'Dropoff',
     acceptRideBtn: 'Accept Ride',
     originFallback: 'Pickup not specified',
     dropoffFallback: 'Dropoff not specified',
@@ -521,6 +526,7 @@ export default function App() {
     pickupLeg: null,
     tripLeg: null,
   });
+  const [metricsByRideId, setMetricsByRideId] = useState({});
   const [nowTick, setNowTick] = useState(() => Date.now());
 
   // Referencias del mapa Leaflet y control de eventos
@@ -1097,15 +1103,25 @@ export default function App() {
     return lat != null && lng != null ? [Number(lat), Number(lng)] : null;
   };
 
-  const formatRideTripSummary = (ride, fallbackLeg = null) => {
-    const miles = Number(ride?.distance_miles ?? fallbackLeg?.miles ?? 0);
-    const minutes = Number(ride?.duration_min ?? fallbackLeg?.minutes ?? 0);
+  const formatLegSummary = (leg, rideFallbackMiles = 0, rideFallbackMin = 0) => {
+    const miles = Number(leg?.miles ?? rideFallbackMiles ?? 0);
+    const minutes = Number(leg?.minutes ?? rideFallbackMin ?? 0);
     if (miles > 0 || minutes > 0) {
       const parts = [];
       if (miles > 0) parts.push(`${miles.toFixed(1)} mi`);
       if (minutes > 0) parts.push(`${Math.round(minutes)} min`);
       return parts.join(' · ');
     }
+    return null;
+  };
+
+  const formatRideTripSummary = (ride, fallbackLeg = null) => {
+    const summary = formatLegSummary(
+      fallbackLeg,
+      ride?.distance_miles,
+      ride?.duration_min
+    );
+    if (summary) return summary;
     return [ride?.distance_text, ride?.duration_text].filter(Boolean).join(' · ');
   };
 
@@ -1220,6 +1236,47 @@ export default function App() {
     ? rides.filter((r) => ['pending', 'requested'].includes(r.status))
     : [];
 
+  // Calcular tiempos y distancias de recogida y viaje para cada petición pendiente
+  useEffect(() => {
+    if (!session?.user || !isOnline || activeRide || availableRides.length === 0) return;
+
+    let cancelled = false;
+    const driverBucket = `${driverCoords[0].toFixed(3)},${driverCoords[1].toFixed(3)}`;
+
+    const computePendingMetrics = async () => {
+      const nextEntries = {};
+      await Promise.all(
+        availableRides.map(async (ride) => {
+          const pCoords = getPickupCoords(ride);
+          const dCoords = getDropoffCoords(ride);
+          const [pLeg, tLeg] = await Promise.all([
+            pCoords ? fetchOsrmLeg(driverCoords, pCoords) : Promise.resolve(null),
+            pCoords && dCoords ? fetchOsrmLeg(pCoords, dCoords) : Promise.resolve(null),
+          ]);
+          nextEntries[ride.id] = {
+            pickupLeg: pLeg ? { miles: pLeg.miles, minutes: pLeg.minutes } : null,
+            tripLeg: tLeg ? { miles: tLeg.miles, minutes: tLeg.minutes } : null,
+          };
+        })
+      );
+      if (!cancelled) {
+        setMetricsByRideId((prev) => ({ ...prev, ...nextEntries }));
+      }
+    };
+
+    computePendingMetrics();
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    session?.user?.id,
+    isOnline,
+    Boolean(activeRide),
+    availableRides.map((r) => `${r.id}:${r.pickup_lat},${r.pickup_lng}:${r.dropoff_lat},${r.dropoff_lng}`).join('|'),
+    driverCoords[0].toFixed(3),
+    driverCoords[1].toFixed(3),
+  ]);
+
   const targetRide = activeRide || availableRides[0] || null;
   const targetRideId = targetRide?.id || 'none';
   const targetRideStatus = targetRide?.status || 'none';
@@ -1279,6 +1336,7 @@ export default function App() {
   useEffect(() => {
     if (!session?.user || !mapInstanceRef.current || !routeLayerRef.current) return;
 
+    const isPendingOffer = ['pending', 'requested'].includes(targetRideStatus);
     const isTripStarted = targetRideStatus === 'in_progress';
     const driverBucket = `${driverCoords[0].toFixed(3)},${driverCoords[1].toFixed(3)}`;
 
@@ -1329,14 +1387,54 @@ export default function App() {
 
       const dropoffPinIcon = L.divIcon({
         className: '',
-        html: '<div class="transy-pin-dropoff"></div>',
+        html: '<div className="transy-pin-dropoff"></div>',
         iconSize: [16, 16],
         iconAnchor: [8, 8],
       });
 
       const boundsPoints = [];
 
-      if (!isTripStarted) {
+      // En oferta pendiente (pending/requested): mostrar ruta a recogida Y ruta de recogida a destino
+      if (isPendingOffer) {
+        if (targetPickupCoords) {
+          L.marker(targetPickupCoords, { icon: pickupPinIcon })
+            .bindPopup(`${t.pickupPopupPrefix}${targetPickupLabel}`)
+            .addTo(routeLayerRef.current);
+          boundsPoints.push(driverCoords, targetPickupCoords);
+        }
+        if (targetDropoffCoords) {
+          L.marker(targetDropoffCoords, { icon: dropoffPinIcon })
+            .bindPopup(`${t.dropoffPopupPrefix}${targetDropoffLabel}`)
+            .addTo(routeLayerRef.current);
+          boundsPoints.push(targetDropoffCoords);
+        }
+        if (pickupLegData?.latLngs?.length) {
+          L.polyline(pickupLegData.latLngs, {
+            color: '#10b981',
+            weight: 4,
+            opacity: 0.9,
+            dashArray: '6, 6',
+            lineCap: 'round',
+          }).addTo(routeLayerRef.current);
+          boundsPoints.push(...pickupLegData.latLngs);
+        }
+        if (tripLegData?.latLngs?.length) {
+          L.polyline(tripLegData.latLngs, {
+            color: '#38bdf8',
+            weight: 9,
+            opacity: 0.22,
+            lineCap: 'round',
+          }).addTo(routeLayerRef.current);
+
+          L.polyline(tripLegData.latLngs, {
+            color: '#38bdf8',
+            weight: 4,
+            opacity: 0.95,
+            lineCap: 'round',
+          }).addTo(routeLayerRef.current);
+          boundsPoints.push(...tripLegData.latLngs);
+        }
+      } else if (!isTripStarted) {
         if (targetPickupCoords) {
           L.marker(targetPickupCoords, { icon: pickupPinIcon })
             .bindPopup(`${t.pickupPopupPrefix}${targetPickupLabel}`)
@@ -2599,18 +2697,24 @@ export default function App() {
           </div>
         ) : (
           <div className="space-y-3">
-            {availableRides.map((ride, idx) => {
-              const rideSummary = formatRideTripSummary(
-                ride,
-                idx === 0 ? tripMetrics.tripLeg : null
-              );
+            {availableRides.map((ride) => {
+              const rideMetric = metricsByRideId[ride.id] || {};
               const pCoords = getPickupCoords(ride);
               const pickupApproxMiles = pCoords ? haversineMiles(driverCoords, pCoords) : null;
               const pickupInfoText =
-                idx === 0 && tripMetrics.pickupLeg
-                  ? `${tripMetrics.pickupLeg.miles} mi · ${tripMetrics.pickupLeg.minutes} min`
-                  : pickupApproxMiles != null
-                  ? `~${pickupApproxMiles} mi`
+                formatLegSummary(rideMetric.pickupLeg) ||
+                (pickupApproxMiles != null ? `~${pickupApproxMiles} mi` : t.calculating);
+
+              const tripInfoText =
+                formatRideTripSummary(ride, rideMetric.tripLeg) || t.calculating;
+
+              const pMiles = Number(rideMetric.pickupLeg?.miles ?? pickupApproxMiles ?? 0);
+              const pMin = Number(rideMetric.pickupLeg?.minutes ?? 0);
+              const tMiles = Number(rideMetric.tripLeg?.miles ?? ride?.distance_miles ?? 0);
+              const tMin = Number(rideMetric.tripLeg?.minutes ?? ride?.duration_min ?? 0);
+              const combinedText =
+                pMiles > 0 || tMiles > 0 || pMin > 0 || tMin > 0
+                  ? `${(pMiles + tMiles).toFixed(1)} mi · ${Math.round(pMin + tMin)} min`
                   : null;
 
               return (
@@ -2640,31 +2744,44 @@ export default function App() {
                     </div>
                   </div>
 
-                  {(pickupInfoText || rideSummary) && (
-                    <div className="flex items-center justify-between gap-2 text-xs text-slate-400 bg-slate-950/70 px-3 py-2 rounded-xl border border-slate-800/80">
-                      {pickupInfoText && (
-                        <span>
-                          <strong className="text-emerald-400">{t.toPickupShort}:</strong>{' '}
-                          {pickupInfoText}
-                        </span>
-                      )}
-                      {rideSummary && (
-                        <span>
-                          <strong className="text-sky-400">{t.totalTripShort}:</strong>{' '}
-                          {rideSummary}
-                        </span>
-                      )}
+                  {/* Tiempos y distancias estilo Uber / Lyft: Recogida + Viaje */}
+                  <div className="grid grid-cols-2 gap-2 text-xs">
+                    <div className="bg-slate-950/80 border border-emerald-500/25 rounded-xl px-3 py-2">
+                      <span className="text-[10px] uppercase tracking-wider text-emerald-400 font-bold block">
+                        {t.toPickupShort}
+                      </span>
+                      <p className="font-bold text-white mt-0.5">{pickupInfoText}</p>
+                    </div>
+                    <div className="bg-slate-950/80 border border-sky-500/25 rounded-xl px-3 py-2">
+                      <span className="text-[10px] uppercase tracking-wider text-sky-400 font-bold block">
+                        {t.totalTripShort}
+                      </span>
+                      <p className="font-bold text-white mt-0.5">{tripInfoText}</p>
+                    </div>
+                  </div>
+
+                  {combinedText && (
+                    <div className="text-[11px] text-slate-400 bg-slate-950/60 px-3 py-1.5 rounded-lg border border-slate-800/70 flex items-center justify-between">
+                      <span className="font-semibold text-slate-300">{t.totalCombinedShort}</span>
+                      <span className="font-bold text-amber-300">{combinedText}</span>
                     </div>
                   )}
 
-                  <div className="space-y-1.5 text-xs text-slate-300">
-                    <p className="flex items-center gap-2">
-                      <MapPin className="w-4 h-4 text-emerald-400 shrink-0" />
-                      <span>{getPickupText(ride)}</span>
+                  {/* Origen y destino */}
+                  <div className="space-y-1.5 text-xs text-slate-300 bg-slate-950/70 p-3 rounded-xl border border-slate-800/80">
+                    <p className="flex items-start gap-2">
+                      <MapPin className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                      <span>
+                        <strong className="text-emerald-400">{t.pickupLabel}: </strong>
+                        {getPickupText(ride)}
+                      </span>
                     </p>
-                    <p className="flex items-center gap-2">
-                      <Navigation className="w-4 h-4 text-rose-400 shrink-0" />
-                      <span>{getDropoffText(ride)}</span>
+                    <p className="flex items-start gap-2">
+                      <Navigation className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                      <span>
+                        <strong className="text-rose-400">{t.dropoffLabel}: </strong>
+                        {getDropoffText(ride)}
+                      </span>
                     </p>
                   </div>
 
