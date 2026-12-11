@@ -754,6 +754,32 @@ export default function App() {
     return () => navigator.geolocation.clearWatch(watchId);
   }, [session?.user?.id, lang]);
 
+  // Sincronizar estado en línea y ubicación GPS del conductor en `public.drivers`
+  useEffect(() => {
+    if (!session?.user?.id) return;
+    const [lat, lng] = Array.isArray(driverCoords) ? driverCoords : [];
+
+    const payload = {
+      is_online: Boolean(isOnline),
+      last_seen: new Date().toISOString()
+    };
+
+    if (Number.isFinite(lat) && Number.isFinite(lng)) {
+      payload.current_lat = lat;
+      payload.current_lng = lng;
+    }
+
+    supabase
+      .from('drivers')
+      .update(payload)
+      .eq('id', session.user.id)
+      .then(({ error }) => {
+        if (error) {
+          console.error('Error sincronizando estado/GPS en drivers:', error.message);
+        }
+      });
+  }, [session?.user?.id, isOnline, driverCoords?.[0], driverCoords?.[1]]);
+
   // -------------------------------------------------------------------------
   // Acciones de perfil, fotos, ganancias y estado de viaje
   // -------------------------------------------------------------------------
