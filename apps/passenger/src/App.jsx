@@ -46,6 +46,7 @@ L.Icon.Default.mergeOptions({
 });
 
 const vapidPublicKey = import.meta.env.VITE_VAPID_PUBLIC_KEY;
+const WAIT_LIMIT_SECONDS = 300; // 5 minutos de espera cuando el conductor llega al punto
 
 const DRIVER_PHONE = '12035550199';
 const DRIVER_PROFILE = {
@@ -208,7 +209,11 @@ const TRANSLATIONS = {
     vehiclePhotoAlt: 'Vehículo asignado',
     closePreview: 'Cerrar',
     liveToPickup: 'Conductor en camino a recogerte',
-    liveArrivedBanner: '¡Tu conductor ya llegó al punto de recogida!',
+    liveArrivedBanner: '¡Tu conductor ya llegó al punto!',
+    noShowCancelledBanner: (fee) =>
+      `Viaje cancelado por no presentarte tras 5 min de espera${
+        Number(fee) > 0 ? ` (cargo: $${Number(fee).toFixed(2)})` : ''
+      }.`,
     liveToDropoff: 'En camino a tu destino',
     liveRemaining: 'restantes en vivo',
     waitingDriverGps: 'Esperando señal GPS del conductor...',
@@ -245,7 +250,8 @@ const TRANSLATIONS = {
       accepted: { title: '¡Conductor asignado! En camino a recogerte', badge: 'Conductor asignado', color: 'text-emerald-400 bg-emerald-500/20' },
       arrived: { title: '¡Tu conductor llegó! Te espera afuera', badge: 'Conductor en puerta', color: 'text-amber-300 bg-amber-500/25 border border-amber-400/40' },
       in_progress: { title: 'Viaje en curso hacia tu destino', badge: 'En ruta', color: 'text-sky-400 bg-sky-500/20' },
-      completed: { title: 'Viaje finalizado. ¡Gracias por viajar con Transy!', badge: 'Completado', color: 'text-slate-300 bg-slate-700' }
+      completed: { title: 'Viaje finalizado. ¡Gracias por viajar con Transy!', badge: 'Completado', color: 'text-slate-300 bg-slate-700' },
+      cancelled: { title: 'Viaje cancelado', badge: 'Cancelado', color: 'text-rose-300 bg-rose-500/20 border border-rose-500/30' }
     }
   },
   en: {
@@ -330,7 +336,11 @@ const TRANSLATIONS = {
     vehiclePhotoAlt: 'Assigned vehicle',
     closePreview: 'Close',
     liveToPickup: 'Driver on the way to pick you up',
-    liveArrivedBanner: 'Your driver has arrived at the pickup point!',
+    liveArrivedBanner: 'Your driver has arrived at pickup!',
+    noShowCancelledBanner: (fee) =>
+      `Ride cancelled as a no-show after 5 min wait${
+        Number(fee) > 0 ? ` ($${Number(fee).toFixed(2)} fee)` : ''
+      }.`,
     liveToDropoff: 'En route to your destination',
     liveRemaining: 'remaining live',
     waitingDriverGps: 'Waiting for live driver GPS...',
@@ -367,7 +377,8 @@ const TRANSLATIONS = {
       accepted: { title: 'Driver assigned! On the way to pick you up', badge: 'Driver assigned', color: 'text-emerald-400 bg-emerald-500/20' },
       arrived: { title: 'Your driver has arrived! Waiting outside', badge: 'Driver Arrived', color: 'text-amber-300 bg-amber-500/25 border border-amber-400/40' },
       in_progress: { title: 'Ride in progress to your destination', badge: 'In Transit', color: 'text-sky-400 bg-sky-500/20' },
-      completed: { title: 'Ride completed. Thank you for riding with Transy!', badge: 'Completed', color: 'text-slate-300 bg-slate-700' }
+      completed: { title: 'Ride completed. Thank you for riding with Transy!', badge: 'Completed', color: 'text-slate-300 bg-slate-700' },
+      cancelled: { title: 'Ride cancelled', badge: 'Cancelled', color: 'text-rose-300 bg-rose-500/20 border border-rose-500/30' }
     }
   }
 };
@@ -426,11 +437,12 @@ export default function App() {
   const [showIosGuide, setShowIosGuide] = useState(false);
   const isIosDevice = /iphone|ipad|ipod/i.test(navigator.userAgent || '');
 
-  // Estado de viajes, cotización, direcciones y mapa
+  // Estado de viajes, cotización, direcciones, reloj de espera y mapa
   const [rides, setRides] = useState([]);
   const [currentRideId, setCurrentRideId] = useState(
     () => localStorage.getItem('transy_active_ride') || null
   );
+  const [nowTick, setNowTick] = useState(() => Date.now());
   const [dbError, setDbError] = useState(null);
   const [paymentNotice, setPaymentNotice] = useState(null);
   const [verifyingPayment, setVerifyingPayment] = useState(false);
@@ -481,6 +493,29 @@ export default function App() {
   const lastAlertedStageRef = useRef('');
 
   const trackedRide = rides.find((r) => r.id === currentRideId);
+
+  // Cronómetro regresivo de 5 minutos sincronizado con arrived_at de la base de datos
+  useEffect(() => {
+    if (trackedRide?.status !== 'arrived') return;
+    setNowTick(Date.now());
+    const interval = setInterval(() => {
+      setNowTick(Date.now());
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [trackedRide?.status, trackedRide?.id, trackedRide?.arrived_at]);
+
+  const arrivedAtMs = trackedRide?.arrived_at
+    ? new Date(trackedRide.arrived_at).getTime()
+    : 0;
+  const elapsedWaitSeconds =
+    trackedRide?.status === 'arrived' && arrivedAtMs > 0
+      ? Math.max(0, Math.floor((nowTick - arrivedAtMs) / 1000))
+      : 0;
+  const remainingWaitSeconds = Math.max(0, WAIT_LIMIT_SECONDS - elapsedWaitSeconds);
+  const waitCountdownText = `${String(Math.floor(remainingWaitSeconds / 60)).padStart(
+    2,
+    '0'
+  )}:${String(remainingWaitSeconds % 60).padStart(2, '0')}`;
 
   // -------------------------------------------------------------------------
   // Efectos: Sesión, perfil, Push, PWA, viajes y alertas
@@ -2403,9 +2438,20 @@ export default function App() {
             </div>
 
             {trackedRide.status === 'arrived' && (
-              <div className="bg-amber-500/15 border border-amber-400/50 rounded-xl px-3.5 py-2.5 flex items-center gap-2.5 text-amber-200 text-xs font-bold">
-                <BellRing className="w-4 h-4 text-amber-300 shrink-0 animate-bounce" />
-                <span>{t.liveArrivedBanner}</span>
+              <div className="bg-amber-500/15 border border-amber-400/50 rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-2.5 text-amber-200 text-xs font-bold">
+                <div className="flex items-center gap-2 min-w-0">
+                  <BellRing className="w-4 h-4 text-amber-300 shrink-0 animate-bounce" />
+                  <span className="truncate">{t.liveArrivedBanner}</span>
+                </div>
+                <span className="text-sm font-black tabular-nums text-amber-300 shrink-0">
+                  {waitCountdownText}
+                </span>
+              </div>
+            )}
+
+            {trackedRide.status === 'cancelled' && trackedRide.cancelled_reason === 'no_show' && (
+              <div className="bg-rose-950/60 border border-rose-500/50 rounded-xl px-3.5 py-2.5 text-rose-200 text-xs font-bold">
+                {t.noShowCancelledBanner(trackedRide.cancellation_fee || 0)}
               </div>
             )}
 
