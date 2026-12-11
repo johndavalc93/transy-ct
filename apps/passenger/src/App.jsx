@@ -491,6 +491,7 @@ export default function App() {
   const pinAdjustModeRef = useRef(false);
   const processedSessionRef = useRef(false);
   const lastAlertedStageRef = useRef('');
+  const initialAutoGpsDoneRef = useRef(false);
 
   const trackedRide = rides.find((r) => r.id === currentRideId);
 
@@ -537,6 +538,7 @@ export default function App() {
     const user = session?.user;
     if (!user) {
       setPassengerProfile(null);
+      initialAutoGpsDoneRef.current = false;
       return;
     }
 
@@ -865,7 +867,7 @@ export default function App() {
   }, []);
 
   // -------------------------------------------------------------------------
-  // Mapa y rutas OSRM
+  // Mapa, rutas OSRM y ubicación GPS automática
   // -------------------------------------------------------------------------
   const applyPickupPinLocation = async (lat, lng, fillIfEmpty = false) => {
     setPickupCoords({ lat, lng });
@@ -901,6 +903,59 @@ export default function App() {
       });
     }
   };
+
+  const handleUseCurrentGPS = (silent = false) => {
+    if (!navigator.geolocation) {
+      if (!silent) alert(t.noGpsSupport);
+      return;
+    }
+    setGpsLoading(true);
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        const lat = pos.coords.latitude;
+        const lng = pos.coords.longitude;
+        setPickupCoords({ lat, lng });
+        setHasPickupSelected(true);
+        setPickupSuggestions([]);
+        try {
+          const res = await fetch(
+            `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}`
+          );
+          const data = await res.json();
+          const addr = data.address || {};
+          const street = [addr.house_number, addr.road].filter(Boolean).join(' ') || data.name;
+          const cityState = [
+            addr.city || addr.town || addr.village || addr.county,
+            addr.state_code || addr.state
+          ]
+            .filter(Boolean)
+            .join(', ');
+          const label =
+            [street, cityState].filter(Boolean).join(', ') ||
+            `GPS (${lat.toFixed(4)}, ${lng.toFixed(4)})`;
+          setPickupText(label);
+        } catch {
+          setPickupText(`GPS (${lat.toFixed(4)}, ${lng.toFixed(4)})`);
+        }
+        setGpsLoading(false);
+      },
+      () => {
+        if (!silent) alert(t.gpsAlert);
+        setGpsLoading(false);
+      },
+      { enableHighAccuracy: true, maximumAge: 15000, timeout: 10000 }
+    );
+  };
+
+  // Ubicar automáticamente al pasajero al abrir la app cuando no hay viaje activo
+  useEffect(() => {
+    if (!session?.user?.id) return;
+    if (initialAutoGpsDoneRef.current) return;
+    initialAutoGpsDoneRef.current = true;
+    if (!currentRideId) {
+      handleUseCurrentGPS(true);
+    }
+  }, [session?.user?.id, currentRideId]);
 
   useEffect(() => {
     if (!session?.user || !mapRef.current) return;
@@ -1377,49 +1432,6 @@ export default function App() {
     }, 450);
   };
 
-  const handleUseCurrentGPS = () => {
-    if (!navigator.geolocation) {
-      alert(t.noGpsSupport);
-      return;
-    }
-    setGpsLoading(true);
-    navigator.geolocation.getCurrentPosition(
-      async (pos) => {
-        const lat = pos.coords.latitude;
-        const lng = pos.coords.longitude;
-        setPickupCoords({ lat, lng });
-        setHasPickupSelected(true);
-        setPickupSuggestions([]);
-        try {
-          const res = await fetch(
-            `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}`
-          );
-          const data = await res.json();
-          const addr = data.address || {};
-          const street = [addr.house_number, addr.road].filter(Boolean).join(' ') || data.name;
-          const cityState = [
-            addr.city || addr.town || addr.village || addr.county,
-            addr.state_code || addr.state
-          ]
-            .filter(Boolean)
-            .join(', ');
-          const label =
-            [street, cityState].filter(Boolean).join(', ') ||
-            `GPS (${lat.toFixed(4)}, ${lng.toFixed(4)})`;
-          setPickupText(label);
-        } catch {
-          setPickupText(`GPS (${lat.toFixed(4)}, ${lng.toFixed(4)})`);
-        }
-        setGpsLoading(false);
-      },
-      () => {
-        alert(t.gpsAlert);
-        setGpsLoading(false);
-      },
-      { enableHighAccuracy: true }
-    );
-  };
-
   // -------------------------------------------------------------------------
   // Manejadores de sesión, solicitud de viaje, Push, compartir y calificación
   // -------------------------------------------------------------------------
@@ -1739,6 +1751,7 @@ export default function App() {
     if (layerGroup.current) {
       layerGroup.current.clearLayers();
     }
+    handleUseCurrentGPS(true);
   };
 
   const handleSubmitRatingAndTip = async (ride) => {
@@ -2397,7 +2410,7 @@ export default function App() {
                 {!pinAdjustMode && (
                   <button
                     type="button"
-                    onClick={handleUseCurrentGPS}
+                    onClick={() => handleUseCurrentGPS(false)}
                     disabled={gpsLoading}
                     className="bg-slate-900/90 hover:bg-slate-800 text-emerald-400 border border-emerald-500/40 px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 shadow-lg"
                   >
