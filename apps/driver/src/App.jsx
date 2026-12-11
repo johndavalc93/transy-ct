@@ -52,6 +52,7 @@ const vapidPublicKey = import.meta.env.VITE_VAPID_PUBLIC_KEY;
 const supabase = createClient(supabaseUrl, supabaseAnonKey);
 
 const DRIVER_SHARE = 0.85;
+const WAIT_LIMIT_SECONDS = 300; // 5 minutos de espera tras marcar "Llegué al punto"
 const DEFAULT_COORDS = [41.3839, -72.9026];
 
 const COUNTRY_CODES = [
@@ -127,13 +128,16 @@ const DRIVER_TEXT = {
     collectOnPickup: (amount) => `Cobrar $${amount}`,
     toPickupLive: 'A recogida',
     arrivedAtPickupBadge: 'En el punto de recogida',
+    waitingPassengerLabel: 'Esperando al pasajero',
+    waitTimerExpiredLabel: 'Tiempo agotado (5:00). Puedes cancelar y cobrar tarifa.',
+    cancelNoShowBtn: (fee) => `No se presentó · Cobrar $${fee}`,
     pickupDone: 'A bordo',
     passengerOnBoard: 'En camino',
     calculating: '...',
     pickupToDropoff: 'Ruta total',
     navToPickup: 'Ir a recogida',
     navToDropoff: 'Ir a destino',
-    goToPassengerBtn: 'Ir hasta el pasajero',
+    goToPassengerBtn: 'Llegué al punto',
     startTripBtn: 'Iniciar Viaje',
     completeTripBtn: 'Terminar Viaje',
     cancelRideBtn: 'Cancelar',
@@ -227,13 +231,16 @@ const DRIVER_TEXT = {
     collectOnPickup: (amount) => `Collect $${amount}`,
     toPickupLive: 'To pickup',
     arrivedAtPickupBadge: 'At pickup point',
+    waitingPassengerLabel: 'Waiting for passenger',
+    waitTimerExpiredLabel: 'Wait time expired (5:00). You can cancel & charge fee.',
+    cancelNoShowBtn: (fee) => `No-show · Charge $${fee}`,
     pickupDone: 'On board',
     passengerOnBoard: 'En route',
     calculating: '...',
     pickupToDropoff: 'Total route',
     navToPickup: 'Go to pickup',
     navToDropoff: 'Go to dropoff',
-    goToPassengerBtn: 'Go to Passenger',
+    goToPassengerBtn: 'Arrived at pickup',
     startTripBtn: 'Start Trip',
     completeTripBtn: 'End Trip',
     cancelRideBtn: 'Cancel',
@@ -311,6 +318,18 @@ const calcDriverEarnings = (ride) => {
   const gross = Number(ride?.fare ?? ride?.price ?? 0) || 0;
   const tip = Number(ride?.tip ?? 0) || 0;
   return +(gross * DRIVER_SHARE + tip).toFixed(2);
+};
+
+const calcNoShowFee = (ride) => {
+  const gross = Number(ride?.fare ?? ride?.price ?? 0) || 0;
+  return +Math.min(15, Math.max(5, gross * 0.25)).toFixed(2);
+};
+
+const formatCountdown = (secs) => {
+  const safe = Math.max(0, Math.floor(Number(secs) || 0));
+  const m = String(Math.floor(safe / 60)).padStart(2, '0');
+  const s = String(safe % 60).padStart(2, '0');
+  return `${m}:${s}`;
 };
 
 const formatFullPhone = (rawPhone, countryCode = '1') => {
@@ -484,7 +503,7 @@ export default function App() {
   const [payoutMessage, setPayoutMessage] = useState('');
   const [payoutError, setPayoutError] = useState('');
 
-  // Estado operativo, viajes y GPS
+  // Estado operativo, viajes, cronómetro de espera y GPS
   const [isOnline, setIsOnline] = useState(
     () => localStorage.getItem('transy_driver_online') !== '0'
   );
@@ -497,6 +516,7 @@ export default function App() {
     pickupLeg: null,
     tripLeg: null,
   });
+  const [nowTick, setNowTick] = useState(() => Date.now());
 
   // Referencias del mapa Leaflet y control de eventos
   const mapContainerRef = useRef(null);
@@ -1106,13 +1126,30 @@ export default function App() {
   };
 
   // -------------------------------------------------------------------------
-  // Mapa, rutas OSRM y sincronización de GPS en viaje activo
+  // Mapa, rutas OSRM, cronómetro de espera y sincronización de GPS
   // -------------------------------------------------------------------------
   const activeRide = rides.find(
     (r) =>
       ['accepted', 'arrived', 'in_progress'].includes(r.status) &&
       (!r.driver_id || r.driver_id === userId)
   );
+
+  useEffect(() => {
+    if (activeRide?.status !== 'arrived') return;
+    setNowTick(Date.now());
+    const interval = setInterval(() => {
+      setNowTick(Date.now());
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [activeRide?.status, activeRide?.id, activeRide?.arrived_at]);
+
+  const arrivedAtMs = activeRide?.arrived_at ? new Date(activeRide.arrived_at).getTime() : 0;
+  const elapsedWaitSeconds =
+    activeRide?.status === 'arrived' && arrivedAtMs > 0
+      ? Math.max(0, Math.floor((nowTick - arrivedAtMs) / 1000))
+      : 0;
+  const remainingWaitSeconds = Math.max(0, WAIT_LIMIT_SECONDS - elapsedWaitSeconds);
+  const isWaitExpired = activeRide?.status === 'arrived' && remainingWaitSeconds === 0;
 
   const availableRides = isOnline
     ? rides.filter((r) => ['pending', 'requested'].includes(r.status))
@@ -1377,10 +1414,11 @@ export default function App() {
           `${driverProfile?.full_name || 'Tu conductor'} va en camino (${driverProfile?.vehicle || ''} • ${driverProfile?.plate || ''}).`
         );
       } else if (status === 'arrived') {
+        setNowTick(Date.now());
         notifyPassengerPush(
           rideObj,
-          'Transy • ¡Tu conductor llegó!',
-          `${driverProfile?.full_name || 'Tu conductor'} te espera en el punto de recogida.`
+          'Transy • ¡Tu conductor llegó al punto!',
+          `${driverProfile?.full_name || 'Tu conductor'} ya llegó por ti. Tienes 5 minutos de espera.`
         );
       } else if (status === 'completed') {
         resetDriverTripMap();
@@ -1390,6 +1428,32 @@ export default function App() {
       } else if (status === 'cancelled') {
         resetDriverTripMap();
       }
+      await fetchRides();
+    }
+  };
+
+  const handleNoShowCancel = async (rideObj) => {
+    if (!rideObj?.id) return;
+    const fee = calcNoShowFee(rideObj);
+
+    const { error } = await supabase
+      .from('rides')
+      .update({
+        status: 'cancelled',
+        cancellation_fee: fee,
+        cancelled_reason: 'no_show'
+      })
+      .eq('id', rideObj.id);
+
+    if (error) {
+      setDbError(error.message);
+    } else {
+      notifyPassengerPush(
+        rideObj,
+        'Transy • Viaje cancelado por no presentación',
+        `Se agotaron los 5 minutos de espera. Se registró un cargo de $${fee.toFixed(2)}.`
+      );
+      resetDriverTripMap();
       await fetchRides();
     }
   };
@@ -2300,6 +2364,23 @@ export default function App() {
               </button>
             </div>
 
+            {activeRide.status === 'arrived' && (
+              <div
+                className={`rounded-xl border px-3.5 py-2.5 flex items-center justify-between gap-3 ${
+                  isWaitExpired
+                    ? 'bg-rose-950/60 border-rose-500/50 text-rose-200'
+                    : 'bg-amber-500/15 border-amber-400/40 text-amber-200'
+                }`}
+              >
+                <p className="text-[11px] font-bold uppercase tracking-wider">
+                  {isWaitExpired ? t.waitTimerExpiredLabel : t.waitingPassengerLabel}
+                </p>
+                <span className="text-lg font-black tabular-nums shrink-0">
+                  {formatCountdown(remainingWaitSeconds)}
+                </span>
+              </div>
+            )}
+
             <div className="grid grid-cols-2 gap-2 text-xs">
               <div className="bg-slate-950/80 border border-slate-800 rounded-xl px-3 py-2">
                 <span className="text-[10px] uppercase tracking-wider text-emerald-400 font-bold block">
@@ -2405,14 +2486,25 @@ export default function App() {
                 </button>
               )}
 
-              <button
-                type="button"
-                onClick={() => updateStatus(activeRide, 'cancelled')}
-                className="bg-slate-800 hover:bg-rose-950 text-slate-300 hover:text-rose-300 font-semibold py-3 rounded-xl flex items-center justify-center gap-2 transition text-sm"
-              >
-                <XCircle className="w-4 h-4" />
-                {t.cancelRideBtn}
-              </button>
+              {activeRide.status === 'arrived' && isWaitExpired ? (
+                <button
+                  type="button"
+                  onClick={() => handleNoShowCancel(activeRide)}
+                  className="bg-rose-600 hover:bg-rose-500 text-white font-bold py-3 rounded-xl flex items-center justify-center gap-2 transition text-sm"
+                >
+                  <XCircle className="w-4 h-4" />
+                  {t.cancelNoShowBtn(calcNoShowFee(activeRide).toFixed(2))}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => updateStatus(activeRide, 'cancelled')}
+                  className="bg-slate-800 hover:bg-rose-950 text-slate-300 hover:text-rose-300 font-semibold py-3 rounded-xl flex items-center justify-center gap-2 transition text-sm"
+                >
+                  <XCircle className="w-4 h-4" />
+                  {t.cancelRideBtn}
+                </button>
+              )}
             </div>
           </div>
         ) : availableRides.length === 0 ? (
