@@ -53,6 +53,7 @@ const supabase = createClient(supabaseUrl, supabaseAnonKey);
 
 const DRIVER_SHARE = 0.85;
 const WAIT_LIMIT_SECONDS = 300; // 5 minutos de espera tras marcar "Llegué al punto"
+const ARRIVAL_RADIUS_MILES = 0.08; // ~129 m para detectar llegada automática al punto de recogida
 const DEFAULT_COORDS = [41.3839, -72.9026];
 
 const COUNTRY_CODES = [
@@ -127,7 +128,9 @@ const DRIVER_TEXT = {
     paidStripe: 'Stripe',
     collectOnPickup: (amount) => `Cobrar $${amount}`,
     toPickupLive: 'A recogida',
-    arrivedAtPickupBadge: 'En el punto de recogida',
+    drivingToPickupBadge: 'Conduciendo al pasajero',
+    autoArriveHint: 'Se marcará "Llegué al punto" automáticamente al llegar al punto de recogida.',
+    arrivedAtPickupBadge: 'Llegué al punto',
     waitingPassengerLabel: 'Esperando al pasajero',
     waitTimerExpiredLabel: 'Tiempo agotado (5:00). Puedes cancelar y cobrar tarifa.',
     cancelNoShowBtn: (fee) => `No se presentó · Cobrar $${fee}`,
@@ -230,7 +233,9 @@ const DRIVER_TEXT = {
     paidStripe: 'Stripe',
     collectOnPickup: (amount) => `Collect $${amount}`,
     toPickupLive: 'To pickup',
-    arrivedAtPickupBadge: 'At pickup point',
+    drivingToPickupBadge: 'Driving to passenger',
+    autoArriveHint: 'Will automatically mark "Arrived at pickup" when you reach the pickup point.',
+    arrivedAtPickupBadge: 'Arrived at pickup',
     waitingPassengerLabel: 'Waiting for passenger',
     waitTimerExpiredLabel: 'Wait time expired (5:00). You can cancel & charge fee.',
     cancelNoShowBtn: (fee) => `No-show · Charge $${fee}`,
@@ -357,7 +362,7 @@ const haversineMiles = (a, b) => {
   const x =
     Math.sin(dLat / 2) ** 2 +
     Math.cos(toRad(a[0])) * Math.cos(toRad(b[0])) * Math.sin(dLng / 2) ** 2;
-  return +(R * 2 * Math.atan2(Math.sqrt(x), Math.sqrt(1 - x))).toFixed(1);
+  return +(R * 2 * Math.atan2(Math.sqrt(x), Math.sqrt(1 - x))).toFixed(2);
 };
 
 const fetchOsrmLeg = async (fromCoords, toCoords) => {
@@ -525,6 +530,7 @@ export default function App() {
   const routeLayerRef = useRef(null);
   const lastRouteKeyRef = useRef('');
   const knownPendingIdsRef = useRef(new Set());
+  const autoArrivedRideIdRef = useRef('');
 
   // -------------------------------------------------------------------------
   // Efectos: Sesión, Push, perfil, viajes, retiros y GPS
@@ -1115,6 +1121,7 @@ export default function App() {
   };
 
   const resetDriverTripMap = () => {
+    autoArrivedRideIdRef.current = '';
     lastRouteKeyRef.current = '';
     setTripMetrics({ pickupLeg: null, tripLeg: null });
     if (routeLayerRef.current) {
@@ -1126,13 +1133,15 @@ export default function App() {
   };
 
   // -------------------------------------------------------------------------
-  // Mapa, rutas OSRM, cronómetro de espera y sincronización de GPS
+  // Mapa, rutas OSRM, llegada automática GPS, cronómetro y sincronización
   // -------------------------------------------------------------------------
   const activeRide = rides.find(
     (r) =>
       ['accepted', 'arrived', 'in_progress'].includes(r.status) &&
       (!r.driver_id || r.driver_id === userId)
   );
+
+  const activePickupCoords = getPickupCoords(activeRide);
 
   useEffect(() => {
     if (activeRide?.status !== 'arrived') return;
@@ -1150,6 +1159,36 @@ export default function App() {
       : 0;
   const remainingWaitSeconds = Math.max(0, WAIT_LIMIT_SECONDS - elapsedWaitSeconds);
   const isWaitExpired = activeRide?.status === 'arrived' && remainingWaitSeconds === 0;
+
+  // Cambio automático a 'arrived' cuando el GPS del conductor llega al punto de recogida
+  useEffect(() => {
+    if (!session?.user || !activeRide?.id || activeRide.status !== 'accepted') return;
+    if (!activePickupCoords || !Array.isArray(driverCoords) || driverCoords.length !== 2) return;
+    if (
+      !Number.isFinite(driverCoords[0]) ||
+      !Number.isFinite(driverCoords[1]) ||
+      !Number.isFinite(activePickupCoords[0]) ||
+      !Number.isFinite(activePickupCoords[1])
+    ) {
+      return;
+    }
+
+    if (autoArrivedRideIdRef.current === activeRide.id) return;
+
+    const distToPickupMiles = haversineMiles(driverCoords, activePickupCoords);
+    if (distToPickupMiles <= ARRIVAL_RADIUS_MILES) {
+      autoArrivedRideIdRef.current = activeRide.id;
+      updateStatus(activeRide, 'arrived');
+    }
+  }, [
+    session?.user?.id,
+    activeRide?.id,
+    activeRide?.status,
+    activePickupCoords?.[0],
+    activePickupCoords?.[1],
+    driverCoords[0],
+    driverCoords[1]
+  ]);
 
   const availableRides = isOnline
     ? rides.filter((r) => ['pending', 'requested'].includes(r.status))
@@ -1377,6 +1416,10 @@ export default function App() {
       return;
     }
 
+    if (status === 'accepted') {
+      autoArrivedRideIdRef.current = '';
+    }
+
     if (status === 'in_progress') {
       lastRouteKeyRef.current = '';
     }
@@ -1396,6 +1439,7 @@ export default function App() {
       }
     }
     if (status === 'arrived') {
+      autoArrivedRideIdRef.current = id;
       payload.arrived_at = new Date().toISOString();
     }
     if (status === 'completed') {
@@ -2331,11 +2375,15 @@ export default function App() {
                     className={`text-[11px] px-2.5 py-0.5 rounded-full font-semibold uppercase ${
                       activeRide.status === 'arrived'
                         ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
+                        : activeRide.status === 'accepted'
+                        ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
                         : 'bg-sky-500/15 text-sky-300'
                     }`}
                   >
                     {activeRide.status === 'arrived'
                       ? t.arrivedAtPickupBadge
+                      : activeRide.status === 'accepted'
+                      ? t.drivingToPickupBadge
                       : activeRide.status}
                   </span>
                   {renderPaymentBadge(activeRide)}
@@ -2363,6 +2411,12 @@ export default function App() {
                 )}
               </button>
             </div>
+
+            {activeRide.status === 'accepted' && (
+              <div className="bg-emerald-950/35 border border-emerald-500/30 rounded-xl px-3.5 py-2 text-emerald-200 text-[11px] font-medium">
+                {t.autoArriveHint}
+              </div>
+            )}
 
             {activeRide.status === 'arrived' && (
               <div
@@ -2453,17 +2507,6 @@ export default function App() {
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              {activeRide.status === 'accepted' && (
-                <button
-                  type="button"
-                  onClick={() => updateStatus(activeRide, 'arrived')}
-                  className="bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold py-3 rounded-xl flex items-center justify-center gap-2 transition text-sm"
-                >
-                  <BellRing className="w-4 h-4" />
-                  {t.goToPassengerBtn}
-                </button>
-              )}
-
               {activeRide.status === 'arrived' && (
                 <button
                   type="button"
