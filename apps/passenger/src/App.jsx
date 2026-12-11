@@ -555,17 +555,17 @@ export default function App() {
       const reg = await navigator.serviceWorker.register('/sw.js');
       await navigator.serviceWorker.ready;
 
-     let sub = await reg.pushManager.getSubscription();
-if (sub && interactive) {
-  await sub.unsubscribe();
-  sub = null;
-}
-if (!sub && vapidPublicKey) {
-  sub = await reg.pushManager.subscribe({
-    userVisibleOnly: true,
-    applicationServerKey: urlBase64ToUint8Array(vapidPublicKey)
-  });
-}
+      let sub = await reg.pushManager.getSubscription();
+      if (sub && interactive) {
+        await sub.unsubscribe();
+        sub = null;
+      }
+      if (!sub && vapidPublicKey) {
+        sub = await reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlBase64ToUint8Array(vapidPublicKey)
+        });
+      }
 
       if (sub && session?.user?.id) {
         const jsonSub = sub.toJSON();
@@ -1679,6 +1679,33 @@ if (!sub && vapidPublicKey) {
     }
   };
 
+  const resetRideForm = () => {
+    setCurrentRideId(null);
+    setLiveLegStats(null);
+    setRouteStats(null);
+    setExpandedDriverModal(false);
+    setPickupText('');
+    setDropoffText('');
+    setHasPickupSelected(false);
+    setHasDropoffSelected(false);
+    setPickupSuggestions([]);
+    setDropoffSuggestions([]);
+    setPinAdjustMode(false);
+    setIsScheduled(false);
+    setRatingStars(5);
+    setSelectedTip(0);
+    setCustomTipInput('');
+    setRatingComment('');
+    setRatingSubmittedRideId(null);
+    lastBoundsRef.current = null;
+    lastFittedStageRef.current = '';
+    lastAlertedStageRef.current = '';
+    localStorage.removeItem('transy_active_ride');
+    if (layerGroup.current) {
+      layerGroup.current.clearLayers();
+    }
+  };
+
   const handleSubmitRatingAndTip = async (ride) => {
     if (!ride?.id) return;
     setSubmittingRating(true);
@@ -1700,15 +1727,15 @@ if (!sub && vapidPublicKey) {
     if (error) {
       setDbError(error.message);
     } else {
-      setRatingSubmittedRideId(ride.id);
-      fetchRides();
+      await fetchRides();
+      resetRideForm();
     }
   };
 
   const handleRepeatTripFromHistory = (pastRide) => {
     setShowHistoryModal(false);
     setSelectedReceiptRide(null);
-    handleDismissTrackedRide();
+    resetRideForm();
     setPickupText(pastRide.pickup || '');
     setDropoffText(pastRide.dropoff || '');
     if (Number.isFinite(Number(pastRide.pickup_lat)) && Number.isFinite(Number(pastRide.pickup_lng))) {
@@ -1722,18 +1749,15 @@ if (!sub && vapidPublicKey) {
   };
 
   const handleDismissTrackedRide = () => {
-    setCurrentRideId(null);
-    setLiveLegStats(null);
-    setExpandedDriverModal(false);
-    localStorage.removeItem('transy_active_ride');
+    resetRideForm();
   };
 
   const handleCancelRide = async (ride) => {
     if (ride?.id) {
       await supabase.from('rides').update({ status: 'cancelled' }).eq('id', ride.id);
-      fetchRides();
+      await fetchRides();
     }
-    handleDismissTrackedRide();
+    resetRideForm();
   };
 
   // -------------------------------------------------------------------------
