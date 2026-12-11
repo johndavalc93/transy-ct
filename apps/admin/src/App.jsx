@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { createClient } from '@supabase/supabase-js';
 import {
   ShieldCheck,
@@ -13,14 +13,28 @@ import {
   MapPin,
   Navigation,
   CreditCard,
-  Banknote
+  Banknote,
+  Users,
+  Wifi,
+  WifiOff,
+  LocateFixed
 } from 'lucide-react';
+import L from 'leaflet';
+import 'leaflet/dist/leaflet.css';
+
+delete L.Icon.Default.prototype._getIconUrl;
+L.Icon.Default.mergeOptions({
+  iconRetinaUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon-2x.png',
+  iconUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon.png',
+  shadowUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png'
+});
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
 const supabase = createClient(supabaseUrl, supabaseAnonKey);
 
 const ADMIN_PIN = '2026';
+const DEFAULT_MAP_CENTER = [41.3839, -72.9026];
 
 export default function App() {
   const [authenticated, setAuthenticated] = useState(
@@ -30,9 +44,16 @@ export default function App() {
   const [pinError, setPinError] = useState(false);
 
   const [rides, setRides] = useState([]);
+  const [drivers, setDrivers] = useState([]);
+  const [selectedDriverId, setSelectedDriverId] = useState(null);
   const [loading, setLoading] = useState(true);
   const [dbError, setDbError] = useState(null);
   const [filter, setFilter] = useState('all');
+
+  const mapContainerRef = useRef(null);
+  const mapInstanceRef = useRef(null);
+  const markersLayerRef = useRef(null);
+  const markersByDriverIdRef = useRef(new Map());
 
   const handleLogin = (e) => {
     e.preventDefault();
@@ -49,61 +70,222 @@ export default function App() {
     setAuthenticated(false);
     localStorage.removeItem('transy_admin_auth');
     setPinInput('');
+    setSelectedDriverId(null);
   };
 
-  const fetchRides = async () => {
+  const fetchAllData = async () => {
     setLoading(true);
-    const { data, error } = await supabase
-      .from('rides')
-      .select('*')
-      .order('created_at', { ascending: false });
+    const [ridesRes, driversRes] = await Promise.all([
+      supabase.from('rides').select('*').order('created_at', { ascending: false }),
+      supabase.from('drivers').select('*').order('full_name', { ascending: true })
+    ]);
 
-    if (error) {
-      setDbError(error.message);
+    if (ridesRes.error) {
+      setDbError(ridesRes.error.message);
+    } else if (driversRes.error) {
+      setDbError(driversRes.error.message);
     } else {
       setDbError(null);
-      setRides(data || []);
+      setRides(ridesRes.data || []);
+      setDrivers(driversRes.data || []);
     }
     setLoading(false);
   };
 
   useEffect(() => {
     if (!authenticated) return;
-    fetchRides();
+    fetchAllData();
 
-    const channel = supabase
+    const ridesChannel = supabase
       .channel('rides-realtime-admin')
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'rides' },
-        () => fetchRides()
+        () => fetchAllData()
+      )
+      .subscribe();
+
+    const driversChannel = supabase
+      .channel('drivers-realtime-admin')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'drivers' },
+        () => fetchAllData()
       )
       .subscribe();
 
     return () => {
-      supabase.removeChannel(channel);
+      supabase.removeChannel(ridesChannel);
+      supabase.removeChannel(driversChannel);
     };
   }, [authenticated]);
 
   const updateRideStatus = async (id, status) => {
     const payload = status === 'completed' ? { status, payment_status: 'paid' } : { status };
     await supabase.from('rides').update(payload).eq('id', id);
-    fetchRides();
+    fetchAllData();
   };
 
   const togglePaidStatus = async (ride) => {
     const nextStatus = ride.payment_status === 'paid' ? 'unpaid' : 'paid';
     await supabase.from('rides').update({ payment_status: nextStatus }).eq('id', ride.id);
-    fetchRides();
+    fetchAllData();
   };
 
   const deleteRide = async (id) => {
     await supabase.from('rides').delete().eq('id', id);
-    fetchRides();
+    fetchAllData();
   };
 
   const getAmount = (r) =>
     Number(r.price ?? r.fare ?? r.estimated_price ?? r.total_price ?? 0) || 0;
+
+  // Última ubicación conocida por conductor tomando `drivers` primero y `rides` como respaldo
+  const latestCoordsFromRides = useMemo(() => {
+    const map = new Map();
+    for (const r of rides) {
+      if (!r.driver_id) continue;
+      if (map.has(r.driver_id)) continue;
+      const lat = Number(r.driver_lat);
+      const lng = Number(r.driver_lng);
+      if (Number.isFinite(lat) && Number.isFinite(lng)) {
+        map.set(r.driver_id, [lat, lng]);
+      }
+    }
+    return map;
+  }, [rides]);
+
+  const activeDriverIdsFromRides = useMemo(() => {
+    const set = new Set();
+    for (const r of rides) {
+      if (
+        r.driver_id &&
+        ['accepted', 'arrived', 'in_progress', 'ongoing'].includes(r.status)
+      ) {
+        set.add(r.driver_id);
+      }
+    }
+    return set;
+  }, [rides]);
+
+  const getDriverCoords = (driver) => {
+    const dLat = Number(driver?.current_lat ?? driver?.lat);
+    const dLng = Number(driver?.current_lng ?? driver?.lng);
+    if (Number.isFinite(dLat) && Number.isFinite(dLng)) {
+      return [dLat, dLng];
+    }
+    return latestCoordsFromRides.get(driver?.id) || null;
+  };
+
+  const isDriverOnline = (driver) =>
+    Boolean(driver?.is_online) || activeDriverIdsFromRides.has(driver?.id);
+
+  const onlineDrivers = useMemo(
+    () => drivers.filter((d) => isDriverOnline(d)),
+    [drivers, activeDriverIdsFromRides]
+  );
+
+  const offlineDrivers = useMemo(
+    () => drivers.filter((d) => !isDriverOnline(d)),
+    [drivers, activeDriverIdsFromRides]
+  );
+
+  // Inicializar mapa Leaflet
+  useEffect(() => {
+    if (!authenticated || !mapContainerRef.current) return;
+    if (mapInstanceRef.current) return;
+
+    const map = L.map(mapContainerRef.current, {
+      zoomControl: true,
+      attributionControl: false
+    }).setView(DEFAULT_MAP_CENTER, 11);
+
+    L.tileLayer(
+      'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',
+      { maxZoom: 16 }
+    ).addTo(map);
+
+    markersLayerRef.current = L.layerGroup().addTo(map);
+    mapInstanceRef.current = map;
+
+    return () => {
+      map.remove();
+      mapInstanceRef.current = null;
+      markersLayerRef.current = null;
+      markersByDriverIdRef.current.clear();
+    };
+  }, [authenticated]);
+
+  // Dibujar / actualizar marcadores de conductores en el mapa
+  useEffect(() => {
+    if (!authenticated || !mapInstanceRef.current || !markersLayerRef.current) return;
+
+    markersLayerRef.current.clearLayers();
+    markersByDriverIdRef.current.clear();
+
+    const boundsPoints = [];
+
+    drivers.forEach((driver) => {
+      const coords = getDriverCoords(driver);
+      if (!coords) return;
+
+      const online = isDriverOnline(driver);
+      const isSelected = driver.id === selectedDriverId;
+
+      const markerIcon = L.divIcon({
+        className: '',
+        html: `<div style="
+          width:${isSelected ? 20 : 14}px;
+          height:${isSelected ? 20 : 14}px;
+          border-radius:9999px;
+          background:${online ? '#10b981' : '#64748b'};
+          border:${isSelected ? '3px solid #fbbf24' : '2px solid #ffffff'};
+          box-shadow:0 0 ${isSelected ? '14px rgba(251,191,36,0.9)' : '6px rgba(0,0,0,0.6)'};
+        "></div>`,
+        iconSize: [isSelected ? 20 : 14, isSelected ? 20 : 14],
+        iconAnchor: [isSelected ? 10 : 7, isSelected ? 10 : 7]
+      });
+
+      const marker = L.marker(coords, { icon: markerIcon })
+        .bindPopup(
+          `<div style="font-size:12px;line-height:1.4;">
+            <strong>${driver.full_name || 'Conductor'}</strong><br/>
+            <span>${driver.vehicle || 'Vehículo'} • ${driver.plate || '-'}</span><br/>
+            <span style="color:${online ? '#059669' : '#64748b'};font-weight:700;">
+              ${online ? '● Conectado' : '○ Desconectado'}
+            </span>
+          </div>`
+        )
+        .on('click', () => setSelectedDriverId(driver.id))
+        .addTo(markersLayerRef.current);
+
+      markersByDriverIdRef.current.set(driver.id, marker);
+      boundsPoints.push(coords);
+    });
+
+    if (selectedDriverId) {
+      const selMarker = markersByDriverIdRef.current.get(selectedDriverId);
+      if (selMarker) selMarker.openPopup();
+    } else if (boundsPoints.length > 0) {
+      mapInstanceRef.current.fitBounds(L.latLngBounds(boundsPoints), {
+        padding: [40, 40],
+        maxZoom: 14
+      });
+    }
+  }, [authenticated, drivers, rides, selectedDriverId]);
+
+  const handleSelectDriver = (driver) => {
+    setSelectedDriverId(driver.id);
+    const coords = getDriverCoords(driver);
+    if (coords && mapInstanceRef.current) {
+      mapInstanceRef.current.flyTo(coords, 16, {
+        animate: true,
+        duration: 0.75
+      });
+      const marker = markersByDriverIdRef.current.get(driver.id);
+      if (marker) marker.openPopup();
+    }
+  };
 
   if (!authenticated) {
     return (
@@ -181,13 +363,13 @@ export default function App() {
             </div>
             <div>
               <h1 className="font-bold text-white tracking-wide">TRANSY ADMIN</h1>
-              <p className="text-xs text-emerald-400">● Conectado a Transy-prod (rides)</p>
+              <p className="text-xs text-emerald-400">● Conectado a Transy-prod (rides & drivers)</p>
             </div>
           </div>
 
           <div className="flex items-center gap-2">
             <button
-              onClick={fetchRides}
+              onClick={fetchAllData}
               className="p-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 transition"
               title="Actualizar"
             >
@@ -211,6 +393,7 @@ export default function App() {
           </div>
         )}
 
+        {/* Métricas de ingresos y viajes */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5">
             <div className="flex items-center justify-between text-slate-400 text-xs mb-2">
@@ -245,6 +428,125 @@ export default function App() {
           </div>
         </div>
 
+        {/* Estado de conductores: contadores + mapa + tabla de conectados */}
+        <section className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div className="bg-slate-900 border border-emerald-500/30 rounded-2xl p-4 flex items-center justify-between">
+              <div>
+                <p className="text-xs text-emerald-300 font-semibold">CONDUCTORES CONECTADOS</p>
+                <p className="text-3xl font-black text-emerald-400 mt-1">{onlineDrivers.length}</p>
+              </div>
+              <Wifi className="w-6 h-6 text-emerald-400" />
+            </div>
+
+            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 flex items-center justify-between">
+              <div>
+                <p className="text-xs text-slate-400 font-semibold">CONDUCTORES DESCONECTADOS</p>
+                <p className="text-3xl font-black text-slate-300 mt-1">{offlineDrivers.length}</p>
+              </div>
+              <WifiOff className="w-6 h-6 text-slate-500" />
+            </div>
+
+            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 flex items-center justify-between">
+              <div>
+                <p className="text-xs text-slate-400 font-semibold">TOTAL REGISTRADOS</p>
+                <p className="text-3xl font-black text-white mt-1">{drivers.length}</p>
+              </div>
+              <Users className="w-6 h-6 text-sky-400" />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            {/* Mapa en vivo */}
+            <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden flex flex-col">
+              <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between">
+                <span className="text-xs font-bold uppercase tracking-wider text-slate-200 flex items-center gap-1.5">
+                  <MapPin className="w-4 h-4 text-emerald-400" />
+                  Mapa de Conductores
+                </span>
+                {selectedDriverId && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedDriverId(null)}
+                    className="text-[11px] font-semibold text-amber-400 hover:underline"
+                  >
+                    Ver todos
+                  </button>
+                )}
+              </div>
+              <div ref={mapContainerRef} className="w-full h-72 lg:h-80 bg-slate-950 z-0" />
+            </div>
+
+            {/* Tabla de conductores conectados */}
+            <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden flex flex-col">
+              <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between">
+                <span className="text-xs font-bold uppercase tracking-wider text-emerald-300">
+                  Conductores Conectados ({onlineDrivers.length})
+                </span>
+                <span className="text-[11px] text-slate-400">
+                  Clic para ubicar en mapa
+                </span>
+              </div>
+
+              <div className="overflow-x-auto overflow-y-auto max-h-80 flex-1">
+                {onlineDrivers.length === 0 ? (
+                  <div className="p-8 text-center text-xs text-slate-400">
+                    No hay conductores conectados en este momento.
+                  </div>
+                ) : (
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead className="bg-slate-950/70 text-slate-400 uppercase text-[10px]">
+                      <tr>
+                        <th className="py-2.5 px-3">Conductor</th>
+                        <th className="py-2.5 px-3">Vehículo</th>
+                        <th className="py-2.5 px-3">Placa</th>
+                        <th className="py-2.5 px-3 text-right">Ubicación</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {onlineDrivers.map((driver) => {
+                        const isSelected = driver.id === selectedDriverId;
+                        const coords = getDriverCoords(driver);
+                        return (
+                          <tr
+                            key={driver.id}
+                            onClick={() => handleSelectDriver(driver)}
+                            className={`cursor-pointer border-b border-slate-800/80 transition ${
+                              isSelected
+                                ? 'bg-emerald-500/15 text-white'
+                                : 'hover:bg-slate-800/60 text-slate-300'
+                            }`}
+                          >
+                            <td className="py-2.5 px-3 font-semibold flex items-center gap-2">
+                              <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
+                              <span className="truncate">{driver.full_name || 'Conductor'}</span>
+                            </td>
+                            <td className="py-2.5 px-3">{driver.vehicle || '-'}</td>
+                            <td className="py-2.5 px-3 uppercase text-amber-300 font-bold">
+                              {driver.plate || '-'}
+                            </td>
+                            <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                              {coords ? (
+                                <span className="inline-flex items-center gap-1 text-emerald-400 font-medium">
+                                  <LocateFixed className="w-3.5 h-3.5" />
+                                  {coords[0].toFixed(3)}, {coords[1].toFixed(3)}
+                                </span>
+                              ) : (
+                                <span className="text-slate-500">Sin GPS</span>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                )}
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* Filtros de viajes */}
         <div className="flex flex-wrap gap-2">
           {[
             { id: 'all', label: `Todos (${rides.length})` },
@@ -267,6 +569,7 @@ export default function App() {
           ))}
         </div>
 
+        {/* Lista de viajes */}
         <div className="space-y-3">
           {filteredRides.length === 0 ? (
             <div className="bg-slate-900 border border-slate-800 rounded-2xl p-8 text-center text-slate-400 text-sm">
