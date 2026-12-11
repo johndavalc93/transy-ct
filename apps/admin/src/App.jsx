@@ -45,6 +45,7 @@ export default function App() {
 
   const [rides, setRides] = useState([]);
   const [drivers, setDrivers] = useState([]);
+  const [driverListTab, setDriverListTab] = useState('online'); // 'online' | 'offline'
   const [selectedDriverId, setSelectedDriverId] = useState(null);
   const [loading, setLoading] = useState(true);
   const [dbError, setDbError] = useState(null);
@@ -189,6 +190,8 @@ export default function App() {
     () => drivers.filter((d) => !isDriverOnline(d)),
     [drivers, activeDriverIdsFromRides]
   );
+
+  const displayedDrivers = driverListTab === 'online' ? onlineDrivers : offlineDrivers;
 
   // Inicializar mapa Leaflet
   useEffect(() => {
@@ -428,24 +431,42 @@ export default function App() {
           </div>
         </div>
 
-        {/* Estado de conductores: contadores + mapa + tabla de conectados */}
+        {/* Estado de conductores: contadores clicables + mapa + tabla */}
         <section className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div className="bg-slate-900 border border-emerald-500/30 rounded-2xl p-4 flex items-center justify-between">
+            <button
+              type="button"
+              onClick={() => setDriverListTab('online')}
+              className={`text-left bg-slate-900 rounded-2xl p-4 flex items-center justify-between transition border ${
+                driverListTab === 'online'
+                  ? 'border-emerald-400 ring-2 ring-emerald-500/20'
+                  : 'border-emerald-500/30 hover:border-emerald-400/60'
+              }`}
+            >
               <div>
                 <p className="text-xs text-emerald-300 font-semibold">CONDUCTORES CONECTADOS</p>
                 <p className="text-3xl font-black text-emerald-400 mt-1">{onlineDrivers.length}</p>
+                <p className="text-[11px] text-emerald-400/80 mt-1">Clic para ver tabla</p>
               </div>
               <Wifi className="w-6 h-6 text-emerald-400" />
-            </div>
+            </button>
 
-            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 flex items-center justify-between">
+            <button
+              type="button"
+              onClick={() => setDriverListTab('offline')}
+              className={`text-left bg-slate-900 rounded-2xl p-4 flex items-center justify-between transition border ${
+                driverListTab === 'offline'
+                  ? 'border-amber-400 ring-2 ring-amber-500/20'
+                  : 'border-slate-800 hover:border-slate-700'
+              }`}
+            >
               <div>
                 <p className="text-xs text-slate-400 font-semibold">CONDUCTORES DESCONECTADOS</p>
                 <p className="text-3xl font-black text-slate-300 mt-1">{offlineDrivers.length}</p>
+                <p className="text-[11px] text-slate-400 mt-1">Clic para ver tabla</p>
               </div>
               <WifiOff className="w-6 h-6 text-slate-500" />
-            </div>
+            </button>
 
             <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 flex items-center justify-between">
               <div>
@@ -477,21 +498,44 @@ export default function App() {
               <div ref={mapContainerRef} className="w-full h-72 lg:h-80 bg-slate-950 z-0" />
             </div>
 
-            {/* Tabla de conductores conectados */}
+            {/* Tabla de conductores (Conectados / Desconectados) */}
             <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden flex flex-col">
-              <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between">
-                <span className="text-xs font-bold uppercase tracking-wider text-emerald-300">
-                  Conductores Conectados ({onlineDrivers.length})
-                </span>
-                <span className="text-[11px] text-slate-400">
+              <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 bg-slate-950 p-1 rounded-xl border border-slate-800 text-xs font-bold">
+                  <button
+                    type="button"
+                    onClick={() => setDriverListTab('online')}
+                    className={`px-3 py-1 rounded-lg transition ${
+                      driverListTab === 'online'
+                        ? 'bg-emerald-500 text-slate-950'
+                        : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    Conectados ({onlineDrivers.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDriverListTab('offline')}
+                    className={`px-3 py-1 rounded-lg transition ${
+                      driverListTab === 'offline'
+                        ? 'bg-amber-500 text-slate-950'
+                        : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    Desconectados ({offlineDrivers.length})
+                  </button>
+                </div>
+                <span className="text-[11px] text-slate-400 hidden sm:inline">
                   Clic para ubicar en mapa
                 </span>
               </div>
 
               <div className="overflow-x-auto overflow-y-auto max-h-80 flex-1">
-                {onlineDrivers.length === 0 ? (
+                {displayedDrivers.length === 0 ? (
                   <div className="p-8 text-center text-xs text-slate-400">
-                    No hay conductores conectados en este momento.
+                    {driverListTab === 'online'
+                      ? 'No hay conductores conectados en este momento.'
+                      : 'No hay conductores desconectados en este momento.'}
                   </div>
                 ) : (
                   <table className="w-full text-left border-collapse text-xs">
@@ -504,8 +548,9 @@ export default function App() {
                       </tr>
                     </thead>
                     <tbody>
-                      {onlineDrivers.map((driver) => {
+                      {displayedDrivers.map((driver) => {
                         const isSelected = driver.id === selectedDriverId;
+                        const online = isDriverOnline(driver);
                         const coords = getDriverCoords(driver);
                         return (
                           <tr
@@ -518,7 +563,11 @@ export default function App() {
                             }`}
                           >
                             <td className="py-2.5 px-3 font-semibold flex items-center gap-2">
-                              <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
+                              <span
+                                className={`w-2 h-2 rounded-full shrink-0 ${
+                                  online ? 'bg-emerald-400' : 'bg-slate-500'
+                                }`}
+                              />
                               <span className="truncate">{driver.full_name || 'Conductor'}</span>
                             </td>
                             <td className="py-2.5 px-3">{driver.vehicle || '-'}</td>
