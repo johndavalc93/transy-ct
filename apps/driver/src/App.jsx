@@ -551,16 +551,16 @@ export default function App() {
       await navigator.serviceWorker.ready;
 
       let sub = await reg.pushManager.getSubscription();
-if (sub && interactive) {
-  await sub.unsubscribe();
-  sub = null;
-}
-if (!sub && vapidPublicKey) {
-  sub = await reg.pushManager.subscribe({
-    userVisibleOnly: true,
-    applicationServerKey: urlBase64ToUint8Array(vapidPublicKey)
-  });
-}
+      if (sub && interactive) {
+        await sub.unsubscribe();
+        sub = null;
+      }
+      if (!sub && vapidPublicKey) {
+        sub = await reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlBase64ToUint8Array(vapidPublicKey)
+        });
+      }
 
       if (sub && session?.user?.id) {
         const jsonSub = sub.toJSON();
@@ -1094,6 +1094,17 @@ if (!sub && vapidPublicKey) {
     });
   };
 
+  const resetDriverTripMap = () => {
+    lastRouteKeyRef.current = '';
+    setTripMetrics({ pickupLeg: null, tripLeg: null });
+    if (routeLayerRef.current) {
+      routeLayerRef.current.clearLayers();
+    }
+    if (mapInstanceRef.current && Array.isArray(driverCoords) && driverCoords.length === 2) {
+      mapInstanceRef.current.setView(driverCoords, 14, { animate: true });
+    }
+  };
+
   // -------------------------------------------------------------------------
   // Mapa, rutas OSRM y sincronización de GPS en viaje activo
   // -------------------------------------------------------------------------
@@ -1372,11 +1383,14 @@ if (!sub && vapidPublicKey) {
           `${driverProfile?.full_name || 'Tu conductor'} te espera en el punto de recogida.`
         );
       } else if (status === 'completed') {
+        resetDriverTripMap();
         setRatingTargetRide(rideObj);
         setPassengerStars(5);
         setPassengerNote('');
+      } else if (status === 'cancelled') {
+        resetDriverTripMap();
       }
-      fetchRides();
+      await fetchRides();
     }
   };
 
@@ -1392,7 +1406,8 @@ if (!sub && vapidPublicKey) {
       .eq('id', ratingTargetRide.id);
     setSavingPassengerRating(false);
     setRatingTargetRide(null);
-    fetchRides();
+    resetDriverTripMap();
+    await fetchRides();
   };
 
   // -------------------------------------------------------------------------
@@ -1820,7 +1835,10 @@ if (!sub && vapidPublicKey) {
       {/* Modal para calificar al pasajero al terminar el viaje */}
       {ratingTargetRide && (
         <div
-          onClick={() => setRatingTargetRide(null)}
+          onClick={() => {
+            setRatingTargetRide(null);
+            resetDriverTripMap();
+          }}
           className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4"
         >
           <div
@@ -1862,7 +1880,10 @@ if (!sub && vapidPublicKey) {
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
-                onClick={() => setRatingTargetRide(null)}
+                onClick={() => {
+                  setRatingTargetRide(null);
+                  resetDriverTripMap();
+                }}
                 className="py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-300"
               >
                 {t.skipRatingBtn}
