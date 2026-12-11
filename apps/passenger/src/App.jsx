@@ -555,13 +555,17 @@ export default function App() {
       const reg = await navigator.serviceWorker.register('/sw.js');
       await navigator.serviceWorker.ready;
 
-      let sub = await reg.pushManager.getSubscription();
-      if (!sub && vapidPublicKey) {
-        sub = await reg.pushManager.subscribe({
-          userVisibleOnly: true,
-          applicationServerKey: urlBase64ToUint8Array(vapidPublicKey)
-        });
-      }
+     let sub = await reg.pushManager.getSubscription();
+if (sub && interactive) {
+  await sub.unsubscribe();
+  sub = null;
+}
+if (!sub && vapidPublicKey) {
+  sub = await reg.pushManager.subscribe({
+    userVisibleOnly: true,
+    applicationServerKey: urlBase64ToUint8Array(vapidPublicKey)
+  });
+}
 
       if (sub && session?.user?.id) {
         const jsonSub = sub.toJSON();
