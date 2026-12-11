@@ -1464,7 +1464,21 @@ export default function App() {
           'Transy • ¡Tu conductor llegó al punto!',
           `${driverProfile?.full_name || 'Tu conductor'} ya llegó por ti. Tienes 5 minutos de espera.`
         );
+      } else if (status === 'in_progress') {
+        notifyPassengerPush(
+          rideObj,
+          'Transy • Viaje iniciado',
+          `Tu viaje hacia ${getDropoffText(rideObj)} ya comenzó.`
+        );
       } else if (status === 'completed') {
+        const totalFare = (
+          Number(rideObj?.fare ?? rideObj?.price ?? 0) + Number(rideObj?.tip || 0)
+        ).toFixed(2);
+        notifyPassengerPush(
+          rideObj,
+          'Transy • Viaje finalizado',
+          `¡Llegaste a tu destino! Total: $${totalFare}. Ya puedes calificar a tu conductor.`
+        );
         resetDriverTripMap();
         setRatingTargetRide(rideObj);
         setPassengerStars(5);
