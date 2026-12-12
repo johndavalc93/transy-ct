@@ -102,7 +102,7 @@ const playAlertChime = (doubleTone = false) => {
       gain.gain.exponentialRampToValueAtTime(0.18, startTime + 0.03);
       gain.gain.exponentialRampToValueAtTime(0.0001, startTime + 0.32);
       osc.connect(gain);
-      osc.connect(ctx.destination);
+      gain.connect(ctx.destination);
       osc.start(startTime);
       osc.stop(startTime + 0.34);
     });
