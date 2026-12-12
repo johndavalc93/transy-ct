@@ -15,17 +15,49 @@ const isExpiredPushError = (err) => {
   );
 };
 
+const parseBody = (rawBody) => {
+  if (!rawBody) return {};
+  if (typeof rawBody === 'string') {
+    try {
+      return JSON.parse(rawBody);
+    } catch {
+      return {};
+    }
+  }
+  return rawBody;
+};
+
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Method not allowed' });
   }
 
   try {
-    const vapidPublicKey = process.env.VITE_VAPID_PUBLIC_KEY?.trim();
-    const vapidPrivateKey = process.env.VITE_VAPID_PRIVATE_KEY?.trim();
-    const vapidSubject = (process.env.VAPID_SUBJECT || 'mailto:soporte@transy.app').trim();
-    const supabaseUrl = process.env.VITE_SUPABASE_URL?.trim();
-    const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+    const vapidPublicKey = (
+      process.env.VITE_VAPID_PUBLIC_KEY ||
+      process.env.VAPID_PUBLIC_KEY ||
+      ''
+    ).trim();
+
+    const vapidPrivateKey = (
+      process.env.VAPID_PRIVATE_KEY ||
+      process.env.VITE_VAPID_PRIVATE_KEY ||
+      ''
+    ).trim();
+
+    const vapidSubject = (
+      process.env.VAPID_SUBJECT || 'mailto:soporte@transy.app'
+    ).trim();
+
+    const supabaseUrl = (
+      process.env.VITE_SUPABASE_URL ||
+      process.env.SUPABASE_URL ||
+      ''
+    ).trim();
+
+    const supabaseServiceKey = (
+      process.env.SUPABASE_SERVICE_ROLE_KEY || ''
+    ).trim();
 
     if (!vapidPublicKey || !vapidPrivateKey) {
       return res.status(500).json({
@@ -40,9 +72,12 @@ export default async function handler(req, res) {
     }
 
     webpush.setVapidDetails(vapidSubject, vapidPublicKey, vapidPrivateKey);
-    const supabaseAdmin = createClient(supabaseUrl, supabaseServiceKey);
 
-    const { target_role, target_user_id, title, body, url, tag } = req.body || {};
+    const supabaseAdmin = createClient(supabaseUrl, supabaseServiceKey, {
+      auth: { persistSession: false }
+    });
+
+    const { target_role, target_user_id, title, body, url, tag } = parseBody(req.body);
 
     if (!target_role) {
       return res.status(400).json({ error: 'Missing target_role' });
@@ -82,7 +117,7 @@ export default async function handler(req, res) {
       title: title || 'Transy',
       body: body || '',
       url: url || '/',
-      tag
+      ...(tag ? { tag } : {})
     });
 
     const expiredIds = [...malformedIds];
