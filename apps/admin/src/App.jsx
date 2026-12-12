@@ -35,6 +35,25 @@ const supabase = createClient(supabaseUrl, supabaseAnonKey);
 
 const ADMIN_PIN = '2026';
 const DEFAULT_MAP_CENTER = [41.3839, -72.9026];
+const ONLINE_STALE_MINUTES = 3;
+
+const isDriverTrulyOnline = (driver, activeDriverIdsSet) => {
+  if (activeDriverIdsSet?.has(driver?.id)) return true;
+  if (!driver?.is_online) return false;
+  if (!driver?.last_seen) return false;
+  const lastSeenMs = new Date(driver.last_seen).getTime();
+  if (Number.isNaN(lastSeenMs)) return false;
+  return Date.now() - lastSeenMs <= ONLINE_STALE_MINUTES * 60 * 1000;
+};
+
+const formatLastSeen = (isoDate) => {
+  if (!isoDate) return 'Sin señal';
+  const diffSec = Math.max(0, Math.floor((Date.now() - new Date(isoDate).getTime()) / 1000));
+  if (diffSec < 60) return `Hace ${diffSec}s`;
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `Hace ${diffMin} min`;
+  return `Hace ${Math.floor(diffMin / 60)}h`;
+};
 
 export default function App() {
   const [authenticated, setAuthenticated] = useState(
@@ -178,8 +197,7 @@ export default function App() {
     return latestCoordsFromRides.get(driver?.id) || null;
   };
 
-  const isDriverOnline = (driver) =>
-    Boolean(driver?.is_online) || activeDriverIdsFromRides.has(driver?.id);
+  const isDriverOnline = (driver) => isDriverTrulyOnline(driver, activeDriverIdsFromRides);
 
   const onlineDrivers = useMemo(
     () => drivers.filter((d) => isDriverOnline(d)),
@@ -256,7 +274,8 @@ export default function App() {
             <span>${driver.vehicle || 'Vehículo'} • ${driver.plate || '-'}</span><br/>
             <span style="color:${online ? '#059669' : '#64748b'};font-weight:700;">
               ${online ? '● Conectado' : '○ Desconectado'}
-            </span>
+            </span><br/>
+            <span style="color:#94a3b8;font-size:11px;">${formatLastSeen(driver.last_seen)}</span>
           </div>`
         )
         .on('click', () => setSelectedDriverId(driver.id))
@@ -544,7 +563,7 @@ export default function App() {
                         <th className="py-2.5 px-3">Conductor</th>
                         <th className="py-2.5 px-3">Vehículo</th>
                         <th className="py-2.5 px-3">Placa</th>
-                        <th className="py-2.5 px-3 text-right">Ubicación</th>
+                        <th className="py-2.5 px-3 text-right">Señal / Ubicación</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -575,6 +594,9 @@ export default function App() {
                               {driver.plate || '-'}
                             </td>
                             <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                              <div className="text-[11px] text-slate-400">
+                                {formatLastSeen(driver.last_seen)}
+                              </div>
                               {coords ? (
                                 <span className="inline-flex items-center gap-1 text-emerald-400 font-medium">
                                   <LocateFixed className="w-3.5 h-3.5" />
