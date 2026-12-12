@@ -2,7 +2,7 @@ import webpush from 'web-push';
 import { createClient } from '@supabase/supabase-js';
 
 const vapidPublicKey = process.env.VITE_VAPID_PUBLIC_KEY?.trim();
-const vapidPrivateKey = process.env.VAPID_PRIVATE_KEY?.trim();
+const vapidPrivateKey = process.env.VITE_VAPID_PRIVATE_KEY?.trim();
 const vapidSubject = (process.env.VAPID_SUBJECT || 'mailto:soporte@transy.app').trim();
 const supabaseUrl = process.env.VITE_SUPABASE_URL?.trim();
 const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
@@ -15,6 +15,20 @@ const supabaseAdmin =
   supabaseUrl && supabaseServiceKey
     ? createClient(supabaseUrl, supabaseServiceKey)
     : null;
+
+const isExpiredPushError = (err) => {
+  const statusCode = Number(err?.statusCode || err?.code || 0);
+  if (statusCode === 410 || statusCode === 404) return true;
+
+  const msg = String(err?.body || err?.message || '').toLowerCase();
+  return (
+    msg.includes('unsubscribed') ||
+    msg.includes('push subscription has unsubscribed') ||
+    msg.includes('subscription expired') ||
+    msg.includes('invalid subscription') ||
+    msg.includes('not found')
+  );
+};
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
@@ -52,6 +66,24 @@ export default async function handler(req, res) {
     const { data: subs, error } = await query;
     if (error) throw error;
 
+    const rawSubs = Array.isArray(subs) ? subs : [];
+    const seenEndpoints = new Set();
+    const uniqueSubs = [];
+    const malformedIds = [];
+
+    for (const sub of rawSubs) {
+      if (!sub?.endpoint || !sub?.p256dh || !sub?.auth) {
+        if (sub?.id) malformedIds.push(sub.id);
+        continue;
+      }
+      if (seenEndpoints.has(sub.endpoint)) {
+        if (sub?.id) malformedIds.push(sub.id);
+        continue;
+      }
+      seenEndpoints.add(sub.endpoint);
+      uniqueSubs.push(sub);
+    }
+
     const payload = JSON.stringify({
       title: title || 'Transy',
       body: body || '',
@@ -59,8 +91,10 @@ export default async function handler(req, res) {
       tag
     });
 
+    const expiredIds = [...malformedIds];
+
     const results = await Promise.all(
-      (subs || []).map(async (sub) => {
+      uniqueSubs.map(async (sub) => {
         try {
           await webpush.sendNotification(
             {
@@ -80,8 +114,8 @@ export default async function handler(req, res) {
             responseBody
           });
 
-          if (statusCode === 410 || statusCode === 404) {
-            await supabaseAdmin.from('push_subscriptions').delete().eq('id', sub.id);
+          if (isExpiredPushError(err) && sub?.id) {
+            expiredIds.push(sub.id);
           }
 
           return {
@@ -94,12 +128,25 @@ export default async function handler(req, res) {
       })
     );
 
+    if (expiredIds.length > 0) {
+      const { error: delErr } = await supabaseAdmin
+        .from('push_subscriptions')
+        .delete()
+        .in('id', expiredIds);
+
+      if (delErr) {
+        console.error('Error cleaning expired push subscriptions:', delErr.message);
+      }
+    }
+
     const delivered = results.filter((r) => r.ok).length;
 
     return res.status(200).json({
-      subscriptions_found: subs?.length || 0,
+      subscriptions_found: rawSubs.length,
+      unique_attempted: uniqueSubs.length,
       sent: delivered,
       failed: results.length - delivered,
+      cleaned: expiredIds.length,
       results
     });
   } catch (err) {
