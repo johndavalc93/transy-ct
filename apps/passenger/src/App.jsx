@@ -937,7 +937,12 @@ export default function App() {
   const handleRecenterMap = () => {
     if (!mapInstance.current) return;
     if (lastBoundsRef.current) {
-      mapInstance.current.fitBounds(lastBoundsRef.current, { padding: [50, 50], animate: true });
+      mapInstance.current.fitBounds(lastBoundsRef.current, {
+        paddingTopLeft: [40, 120],
+        paddingBottomRight: [40, 280],
+        maxZoom: 15,
+        animate: true
+      });
     } else {
       mapInstance.current.flyTo([pickupCoords.lat, pickupCoords.lng], 14, {
         animate: true,
@@ -1146,8 +1151,9 @@ export default function App() {
               if (lastFittedStageRef.current !== stageKey) {
                 lastFittedStageRef.current = stageKey;
                 mapInstance.current.fitBounds(bounds, {
-                  paddingTopLeft: [40, 80],
-                  paddingBottomRight: [40, 320]
+                  paddingTopLeft: [40, 120],
+                  paddingBottomRight: [40, 280],
+                  maxZoom: 15
                 });
               }
             }
@@ -1235,8 +1241,9 @@ export default function App() {
             const bounds = polyline.getBounds();
             lastBoundsRef.current = bounds;
             mapInstance.current.fitBounds(bounds, {
-              paddingTopLeft: [40, 80],
-              paddingBottomRight: [40, 340]
+              paddingTopLeft: [40, 90],
+              paddingBottomRight: [40, 300],
+              maxZoom: 15
             });
           }
         }
@@ -2192,15 +2199,15 @@ export default function App() {
         <LocateFixed className="w-4 h-4" />
       </button>
 
-      {/* Bottom Sheet principal */}
+      {/* Bottom Sheet compacto para dar más espacio al mapa */}
       <div className="fixed bottom-0 inset-x-0 z-20 flex flex-col items-center px-0 sm:px-4 pb-0">
-        <div className="w-full max-w-lg bg-[#0B1220]/95 backdrop-blur-xl border-t sm:border border-[#1E293B] rounded-t-3xl shadow-[0_-12px_40px_rgba(0,0,0,0.8)] max-h-[66dvh] flex flex-col overflow-hidden">
+        <div className="w-full max-w-lg bg-[#0B1220]/95 backdrop-blur-xl border-t sm:border border-[#1E293B] rounded-t-3xl shadow-[0_-12px_40px_rgba(0,0,0,0.8)] max-h-[48dvh] flex flex-col overflow-hidden">
           {/* Tirador visual estilo Lyft */}
-          <div className="flex justify-center pt-2.5 pb-1 shrink-0">
+          <div className="flex justify-center pt-2 pb-1 shrink-0">
             <div className="w-10 h-1 rounded-full bg-slate-700" />
           </div>
 
-          <div className="overflow-y-auto px-4 pt-1 pb-24 space-y-3">
+          <div className="overflow-y-auto px-4 pt-1 pb-20 space-y-3">
             {verifyingPayment && (
               <div className="bg-blue-950/80 border border-[#3B82F6]/50 text-blue-200 p-3 rounded-2xl text-xs flex items-center gap-2">
                 <CreditCard className="w-4 h-4 text-[#60A5FA] animate-pulse shrink-0" />
@@ -2228,7 +2235,7 @@ export default function App() {
             )}
 
             {trackedRide ? (
-              <div className="space-y-3.5">
+              <div className="space-y-3">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 flex-wrap">
                     <span
@@ -2254,7 +2261,7 @@ export default function App() {
                 </div>
 
                 {trackedRide.status === 'arrived' && (
-                  <div className="bg-amber-500/15 border border-amber-400/50 rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2.5 text-amber-200 text-xs font-bold">
+                  <div className="bg-amber-500/15 border border-amber-400/50 rounded-2xl px-3.5 py-2 flex items-center justify-between gap-2.5 text-amber-200 text-xs font-bold">
                     <div className="flex items-center gap-2 min-w-0">
                       <BellRing className="w-4 h-4 text-amber-300 shrink-0 animate-bounce" />
                       <span className="truncate">{t.liveArrivedBanner}</span>
@@ -2266,16 +2273,16 @@ export default function App() {
                 )}
 
                 {trackedRide.status === 'cancelled' && trackedRide.cancelled_reason === 'no_show' && (
-                  <div className="bg-rose-950/60 border border-rose-500/50 rounded-2xl px-3.5 py-2.5 text-rose-200 text-xs font-bold">
+                  <div className="bg-rose-950/60 border border-rose-500/50 rounded-2xl px-3.5 py-2 text-rose-200 text-xs font-bold">
                     {t.noShowCancelledBanner(trackedRide.cancellation_fee || 0)}
                   </div>
                 )}
 
                 <div>
-                  <h2 className="text-base font-bold text-white">
+                  <h2 className="text-sm font-bold text-white">
                     {t.statuses[trackedRide.status]?.title}
                   </h2>
-                  <p className="text-xs text-slate-400 mt-0.5">
+                  <p className="text-[11px] text-slate-400 mt-0.5">
                     {t.serviceWord} {trackedRide.service_type} •{' '}
                     {hasAssignedDriver && liveLegStats
                       ? `${liveLegStats.miles} mi • ${liveLegStats.minutes} min (${t.liveRemaining})`
@@ -2283,22 +2290,22 @@ export default function App() {
                   </p>
                 </div>
 
-                <div className="space-y-2 text-xs bg-[#05070B] p-3.5 rounded-2xl border border-[#1E293B]">
+                <div className="space-y-1.5 text-xs bg-[#05070B] p-3 rounded-2xl border border-[#1E293B]">
                   <div className="flex items-start gap-2">
-                    <Clock className="w-4 h-4 text-[#60A5FA] shrink-0 mt-0.5" />
-                    <span className="text-slate-200">
+                    <Clock className="w-3.5 h-3.5 text-[#60A5FA] shrink-0 mt-0.5" />
+                    <span className="text-slate-200 truncate">
                       <strong className="text-white">{t.whenWord}:</strong> {localizedWhenText}
                     </span>
                   </div>
                   <div className="flex items-start gap-2">
-                    <MapPin className="w-4 h-4 text-[#3B82F6] shrink-0 mt-0.5" />
-                    <span className="text-slate-200">
+                    <MapPin className="w-3.5 h-3.5 text-[#3B82F6] shrink-0 mt-0.5" />
+                    <span className="text-slate-200 truncate">
                       <strong className="text-white">{t.originWord}:</strong> {trackedRide.pickup}
                     </span>
                   </div>
                   <div className="flex items-start gap-2">
-                    <Navigation className="w-4 h-4 text-[#93C5FD] shrink-0 mt-0.5" />
-                    <span className="text-slate-200">
+                    <Navigation className="w-3.5 h-3.5 text-[#93C5FD] shrink-0 mt-0.5" />
+                    <span className="text-slate-200 truncate">
                       <strong className="text-white">{t.dropoffWord}:</strong> {trackedRide.dropoff}
                     </span>
                   </div>
@@ -2320,8 +2327,8 @@ export default function App() {
                     const assignedPhone = rawPhone.length === 10 ? `1${rawPhone}` : rawPhone;
 
                     return (
-                      <div className="space-y-2.5">
-                        <div className="flex items-center gap-3 bg-[#05070B] border border-[#1E293B] rounded-2xl p-3">
+                      <div className="space-y-2">
+                        <div className="flex items-center gap-3 bg-[#05070B] border border-[#1E293B] rounded-2xl p-2.5">
                           <button
                             type="button"
                             onClick={() => setExpandedDriverModal(true)}
@@ -2332,20 +2339,20 @@ export default function App() {
                               <img
                                 src={assignedPhoto}
                                 alt={assignedName}
-                                className="w-13 h-13 rounded-full object-cover border-2 border-[#3B82F6] group-hover:scale-105 transition"
+                                className="w-11 h-11 rounded-full object-cover border-2 border-[#3B82F6] group-hover:scale-105 transition shrink-0"
                               />
                             ) : (
-                              <div className="w-12 h-12 rounded-full bg-blue-950 border border-[#3B82F6]/60 flex items-center justify-center text-blue-300 font-bold text-sm">
+                              <div className="w-11 h-11 rounded-full bg-blue-950 border border-[#3B82F6]/60 flex items-center justify-center text-blue-300 font-bold text-xs shrink-0">
                                 {driverInitials || assignedName.slice(0, 2).toUpperCase()}
                               </div>
                             )}
                           </button>
 
                           <div className="min-w-0 flex-1">
-                            <p className="text-[10px] uppercase tracking-wider text-[#60A5FA] font-bold">
+                            <p className="text-[10px] uppercase tracking-wider text-[#60A5FA] font-bold leading-none">
                               {t.driverCardLabel}
                             </p>
-                            <p className="text-sm font-bold text-white truncate">{assignedName}</p>
+                            <p className="text-sm font-bold text-white truncate mt-1">{assignedName}</p>
                             <p className="text-xs text-slate-300 truncate">
                               {assignedVehicle}
                               {assignedPlate ? ' • ' : ''}
@@ -2367,7 +2374,7 @@ export default function App() {
                               <img
                                 src={assignedVehiclePhoto}
                                 alt={t.vehiclePhotoAlt}
-                                className="w-16 h-12 rounded-xl object-cover border border-[#1E293B]"
+                                className="w-14 h-10 rounded-lg object-cover border border-[#1E293B] shrink-0"
                               />
                             </button>
                           )}
@@ -2378,7 +2385,7 @@ export default function App() {
                             <>
                               <a
                                 href={`sms:${assignedPhone}&body=${encodeURIComponent(outboundMessage)}`}
-                                className="bg-[#1D4ED8] hover:bg-[#2563EB] text-white font-bold py-2.5 rounded-xl text-xs flex items-center justify-center gap-1.5 transition"
+                                className="bg-[#1D4ED8] hover:bg-[#2563EB] text-white font-bold py-2 rounded-xl text-xs flex items-center justify-center gap-1.5 transition"
                               >
                                 <MessageSquare className="w-3.5 h-3.5" />
                                 {t.smsBtn}
@@ -2389,7 +2396,7 @@ export default function App() {
                                 )}`}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                className="bg-[#05070B] hover:bg-[#1E293B] text-blue-300 border border-[#1E293B] font-bold py-2.5 rounded-xl text-xs flex items-center justify-center gap-1.5 transition"
+                                className="bg-[#05070B] hover:bg-[#1E293B] text-blue-300 border border-[#1E293B] font-bold py-2 rounded-xl text-xs flex items-center justify-center gap-1.5 transition"
                               >
                                 <MessageCircle className="w-3.5 h-3.5" />
                                 {t.whatsappBtn}
@@ -2405,7 +2412,7 @@ export default function App() {
                                 plate: assignedPlate
                               })
                             }
-                            className={`bg-[#05070B] hover:bg-[#1E293B] text-slate-200 border border-[#1E293B] font-bold py-2.5 rounded-xl text-xs flex items-center justify-center gap-1.5 transition ${
+                            className={`bg-[#05070B] hover:bg-[#1E293B] text-slate-200 border border-[#1E293B] font-bold py-2 rounded-xl text-xs flex items-center justify-center gap-1.5 transition ${
                               assignedPhone ? '' : 'col-span-3'
                             }`}
                           >
@@ -2441,10 +2448,10 @@ export default function App() {
                                   <img
                                     src={assignedPhoto}
                                     alt={assignedName}
-                                    className="w-40 h-40 rounded-full object-cover border-4 border-[#05070B]"
+                                    className="w-36 h-36 rounded-full object-cover border-4 border-[#05070B]"
                                   />
                                 ) : (
-                                  <div className="w-40 h-40 rounded-full bg-[#05070B] flex items-center justify-center text-blue-300 font-black text-4xl">
+                                  <div className="w-36 h-36 rounded-full bg-[#05070B] flex items-center justify-center text-blue-300 font-black text-4xl">
                                     {driverInitials || assignedName.slice(0, 2).toUpperCase()}
                                   </div>
                                 )}
@@ -2475,7 +2482,7 @@ export default function App() {
                   })()}
 
                 {trackedRide.status === 'completed' && (
-                  <div className="bg-[#05070B] border border-[#1E293B] rounded-2xl p-4 space-y-3">
+                  <div className="bg-[#05070B] border border-[#1E293B] rounded-2xl p-3.5 space-y-3">
                     {trackedRide.rating || ratingSubmittedRideId === trackedRide.id ? (
                       <div className="text-center space-y-1.5 py-2">
                         <p className="text-xs font-bold text-[#60A5FA]">{t.ratingSavedBadge}</p>
@@ -2586,7 +2593,7 @@ export default function App() {
                 ) : (
                   <button
                     onClick={() => handleCancelRide(trackedRide)}
-                    className="w-full bg-transparent hover:bg-rose-950/40 text-slate-400 hover:text-rose-300 font-medium py-2 rounded-xl text-xs"
+                    className="w-full bg-transparent hover:bg-rose-950/40 text-slate-400 hover:text-rose-300 font-medium py-1.5 rounded-xl text-xs"
                   >
                     {t.cancelRide}
                   </button>
@@ -2612,7 +2619,7 @@ export default function App() {
 
                 {/* Buscador principal de destino resaltado en azul */}
                 <div className="relative">
-                  <div className="flex items-center bg-[#05070B] border-2 border-[#3B82F6] rounded-2xl px-3.5 py-3 shadow-lg shadow-blue-950/40">
+                  <div className="flex items-center bg-[#05070B] border-2 border-[#3B82F6] rounded-2xl px-3.5 py-2.5 shadow-lg shadow-blue-950/40">
                     <Search className="w-4 h-4 text-[#60A5FA] mr-2.5 shrink-0" />
                     <input
                       type="text"
