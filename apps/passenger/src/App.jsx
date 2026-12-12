@@ -48,10 +48,10 @@ L.Icon.Default.mergeOptions({
 const vapidPublicKey = import.meta.env.VITE_VAPID_PUBLIC_KEY;
 const WAIT_LIMIT_SECONDS = 300; // 5 minutos de espera cuando el conductor llega al punto
 
-const DRIVER_PHONE = '12035550199';
+const DRIVER_PHONE = '';
 const DRIVER_PROFILE = {
-  name: 'Jhon Valencia',
-  vehicle: 'White 2016 Mazda 3',
+  name: '',
+  vehicle: '',
   photoUrl: '',
   vehiclePhotoUrl: ''
 };
@@ -731,11 +731,32 @@ export default function App() {
     }
   }, [pinAdjustMode, currentRideId, trackedRide?.status, session?.user?.id]);
 
+  const notifyDriversNewRide = (rideId, passengerLabel, fromAddr, toAddr, fareAmount) => {
+    fetch('/api/send-push', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        target_role: 'driver',
+        title: 'Transy • Nueva solicitud de viaje',
+        body: `${passengerLabel}: ${fromAddr} → ${toAddr} ($${Number(fareAmount).toFixed(2)})`,
+        url: '/',
+        tag: `new-ride-${rideId}`
+      })
+    }).catch(() => {});
+  };
+
   const fetchRides = async () => {
-    const { data, error } = await supabase
+    const uid = session?.user?.id;
+    let query = supabase
       .from('rides')
       .select('*')
       .order('created_at', { ascending: false });
+
+    if (uid) {
+      query = query.eq('passenger_id', uid);
+    }
+
+    const { data, error } = await query;
 
     if (error) {
       setDbError(error.message);
@@ -817,14 +838,21 @@ export default function App() {
 
           const { data: authData } = await supabase.auth.getUser();
           const meta = verifyJson.metadata || {};
+          const resolvedPassengerId = authData?.user?.id || meta.passenger_id || null;
+          const resolvedPassengerName =
+            meta.passenger_name || passengerName.trim() || t.defaultPassenger;
+          const resolvedPickup = meta.pickup || 'Connecticut';
+          const resolvedDropoff = meta.dropoff || 'New Haven, CT';
+          const resolvedFare = Number(meta.fare || 0);
+
           const { data, error } = await supabase
             .from('rides')
             .insert([
               {
-                passenger_id: authData?.user?.id || null,
-                passenger_name: meta.passenger_name || passengerName.trim() || t.defaultPassenger,
-                pickup: meta.pickup || 'Connecticut',
-                dropoff: meta.dropoff || 'New Haven, CT',
+                passenger_id: resolvedPassengerId,
+                passenger_name: resolvedPassengerName,
+                pickup: resolvedPickup,
+                dropoff: resolvedDropoff,
                 pickup_lat: meta.pickup_lat ? Number(meta.pickup_lat) : null,
                 pickup_lng: meta.pickup_lng ? Number(meta.pickup_lng) : null,
                 dropoff_lat: meta.dropoff_lat ? Number(meta.dropoff_lat) : null,
@@ -832,7 +860,7 @@ export default function App() {
                 distance_miles: Number(meta.distance_miles || 0),
                 duration_min: Number(meta.duration_min || 0),
                 service_type: meta.service_type || 'TRANSY X',
-                fare: Number(meta.fare || 0),
+                fare: resolvedFare,
                 status: 'pending',
                 payment_status: 'paid',
                 payment_method: 'stripe',
@@ -852,6 +880,13 @@ export default function App() {
             }
             setCurrentRideId(data.id);
             localStorage.setItem('transy_active_ride', data.id);
+            notifyDriversNewRide(
+              data.id,
+              resolvedPassengerName,
+              resolvedPickup,
+              resolvedDropoff,
+              resolvedFare
+            );
             fetchRides();
           }
         } catch (err) {
@@ -1084,7 +1119,7 @@ export default function App() {
               }).addTo(layerGroup.current);
 
               const driverMarker = L.marker([drvLat, drvLng], { icon: driverPulseIcon })
-                .bindPopup(trackedRide?.driver_name || DRIVER_PROFILE.name)
+                .bindPopup(trackedRide?.driver_name || DRIVER_PROFILE.name || 'Driver')
                 .addTo(layerGroup.current);
 
               L.marker([pLat, pLng], { icon: pickupPinIcon }).addTo(layerGroup.current);
@@ -1529,20 +1564,6 @@ export default function App() {
     return `${dateVal} • ${timeVal}`;
   };
 
-  const notifyDriversNewRide = (rideId, passengerLabel, fromAddr, toAddr, fareAmount) => {
-    fetch('/api/send-push', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        target_role: 'driver',
-        title: 'Transy • Nueva solicitud de viaje',
-        body: `${passengerLabel}: ${fromAddr} → ${toAddr} ($${Number(fareAmount).toFixed(2)})`,
-        url: '/',
-        tag: `new-ride-${rideId}`
-      })
-    }).catch(() => {});
-  };
-
   const handleRequestRide = async () => {
     const cleanName = passengerName.trim();
     const basePickup =
@@ -1824,7 +1845,7 @@ export default function App() {
       )
     : '';
 
-  const driverInitials = (DRIVER_PROFILE.name || 'T')
+  const driverInitials = (trackedRide?.driver_name || DRIVER_PROFILE.name || 'T')
     .split(' ')
     .filter(Boolean)
     .slice(0, 2)
@@ -2510,7 +2531,7 @@ export default function App() {
                   trackedRide?.driver_name || DRIVER_PROFILE?.name || 'Conductor Transy';
                 const assignedVehicle =
                   trackedRide?.driver_vehicle || DRIVER_PROFILE?.vehicle || 'Vehículo Transy';
-                const assignedPlate = trackedRide?.driver_plate || 'CT';
+                const assignedPlate = trackedRide?.driver_plate || '';
                 const rawPhone = String(
                   trackedRide?.driver_phone || DRIVER_PHONE || ''
                 ).replace(/\D/g, '');
@@ -2544,10 +2565,13 @@ export default function App() {
                         </p>
                         <p className="text-sm font-bold text-white truncate">{assignedName}</p>
                         <p className="text-xs text-slate-300 truncate">
-                          {assignedVehicle} •{' '}
-                          <span className="font-bold text-amber-300 tracking-wide">
-                            {assignedPlate}
-                          </span>
+                          {assignedVehicle}
+                          {assignedPlate ? ` • ` : ''}
+                          {assignedPlate && (
+                            <span className="font-bold text-amber-300 tracking-wide">
+                              {assignedPlate}
+                            </span>
+                          )}
                         </p>
                         <button
                           type="button"
@@ -2613,9 +2637,11 @@ export default function App() {
                           <div className="space-y-1">
                             <h3 className="text-lg font-extrabold text-white">{assignedName}</h3>
                             <p className="text-xs text-slate-300">{assignedVehicle}</p>
-                            <div className="inline-block px-3 py-1 rounded-full bg-amber-400/15 border border-amber-400/40 text-amber-300 font-black text-xs tracking-widest">
-                              {assignedPlate}
-                            </div>
+                            {assignedPlate && (
+                              <div className="inline-block px-3 py-1 rounded-full bg-amber-400/15 border border-amber-400/40 text-amber-300 font-black text-xs tracking-widest">
+                                {assignedPlate}
+                              </div>
+                            )}
                           </div>
 
                           {assignedVehiclePhoto && (
