@@ -29,7 +29,8 @@ import {
   Receipt,
   Bell,
   BellRing,
-  RotateCcw
+  RotateCcw,
+  Search
 } from 'lucide-react';
 import { supabase } from './supabaseClient';
 import L from 'leaflet';
@@ -129,10 +130,13 @@ function distanceApprox(lat1, lng1, lat2, lng2) {
 const TRANSLATIONS = {
   es: {
     subtitle: 'Traslados Privados en Connecticut',
-    installApp: 'Instalar App',
+    whereToTitle: '¿A dónde vas?',
+    installApp: 'Instalar',
     enablePushTitle: 'Activar alertas en segundo plano',
     pushActiveBadge: 'Alertas activas',
-    myTripsBtn: 'Mis Viajes',
+    myTripsBtn: 'Historial',
+    rideTabBtn: 'Viajar',
+    alertsTabBtn: 'Alertas',
     myTripsTitle: 'Historial y Recibos',
     noTripsYet: 'Aún no tienes viajes registrados en tu cuenta.',
     repeatRideBtn: 'Repetir viaje',
@@ -168,37 +172,37 @@ const TRANSLATIONS = {
     signupBtn: 'Crear Cuenta y Continuar',
     processingAuth: 'Procesando...',
     logoutTitle: 'Cerrar sesión',
-    useGps: 'Usar mi GPS',
+    useGps: 'Mi GPS',
     locating: 'Ubicando...',
     recenterTitle: 'Centrar mapa',
-    pinModeBtn: 'Mover pin en mapa',
-    pinModeActive: 'Listo (ubicar pin)',
-    pinHint: 'Toca "Mover pin en mapa" para ampliar, ajusta el pin verde y toca "Listo" para volver.',
+    pinModeBtn: 'Ajustar pin',
+    pinModeActive: 'Listo',
+    pinHint: 'Toca el mapa o arrastra el pin azul para ajustar tu recogida.',
     gpsAlert: 'Activa los permisos de ubicación en tu teléfono para usar el GPS.',
     noGpsSupport: 'Tu navegador no soporta GPS.',
     expressHeader: 'Connecticut Express',
     nowOption: 'Viajar ahora',
-    scheduleOption: 'Programar fecha y hora',
+    scheduleOption: 'Programar',
     dateLabel: 'Fecha',
     timeLabel: 'Hora',
     scheduledBadge: 'Programado',
     yourName: 'Tu nombre',
     namePlaceholder: 'Ej. Carlos Mendoza',
     pickupLabel: 'Punto de partida',
-    pickupPlaceholder: 'Escribe tu dirección exacta...',
+    pickupPlaceholder: 'Tu dirección de recogida...',
     dropoffLabel: 'Destino',
-    dropoffPlaceholder: 'Escribe dirección exacta o aeropuerto...',
+    dropoffPlaceholder: '¿A dónde vas?',
     searchingAddr: 'Buscando sugerencias...',
-    quotePendingHint: 'Ingresa tu nombre, punto de partida y destino para calcular la tarifa.',
+    quotePendingHint: 'Ingresa tu nombre, recogida y destino para calcular la tarifa.',
     calculatingRoute: 'Calculando ruta y tarifa...',
     paymentMethodLabel: 'Método de pago',
     payOnlineOption: 'Tarjeta / Apple Pay',
-    payDriverOption: 'Efectivo / Zelle al abordar',
+    payDriverOption: 'Efectivo / Zelle',
     payAndConfirmBtn: 'Pagar y Confirmar',
-    completeFieldsBtn: 'Completa nombre, origen y destino',
+    completeFieldsBtn: 'Completa origen y destino',
     redirectingPayment: 'Abriendo pago seguro...',
     verifyingPayment: 'Confirmando tu pago...',
-    paymentCancelledNotice: 'El pago fue cancelado. Puedes intentarlo de nuevo o elegir pagar al conductor.',
+    paymentCancelledNotice: 'El pago fue cancelado. Puedes intentarlo de nuevo o pagar al conductor.',
     paidOnlineBadge: 'PAGADO ONLINE',
     payOnPickupBadge: 'PAGO AL ABORDAR',
     requesting: 'Solicitando...',
@@ -221,8 +225,8 @@ const TRANSLATIONS = {
     dropoffWord: 'Destino',
     serviceWord: 'Servicio',
     whenWord: 'Cuándo',
-    nowValue: 'Lo antes posible (Ahora)',
-    smsBtn: 'Enviar Mensaje (SMS)',
+    nowValue: 'Ahora',
+    smsBtn: 'SMS',
     whatsappBtn: 'WhatsApp',
     shareTripBtn: 'Compartir viaje en vivo',
     shareCopiedAlert: 'Datos del viaje copiados para compartir.',
@@ -246,20 +250,23 @@ const TRANSLATIONS = {
       { id: 'TRANSY VIP', name: 'TRANSY VIP', desc: 'Ejecutivo / Aeropuertos', base: 14.0, perMile: 3.1, perMin: 0.45, eta: '8 min' }
     ],
     statuses: {
-      pending: { title: 'Buscando conductor disponible...', badge: 'Buscando conductor', color: 'text-amber-400 bg-amber-500/20' },
-      accepted: { title: '¡Conductor asignado! En camino a recogerte', badge: 'Conductor asignado', color: 'text-emerald-400 bg-emerald-500/20' },
-      arrived: { title: '¡Tu conductor llegó! Te espera afuera', badge: 'Conductor en puerta', color: 'text-amber-300 bg-amber-500/25 border border-amber-400/40' },
-      in_progress: { title: 'Viaje en curso hacia tu destino', badge: 'En ruta', color: 'text-sky-400 bg-sky-500/20' },
-      completed: { title: 'Viaje finalizado. ¡Gracias por viajar con Transy!', badge: 'Completado', color: 'text-slate-300 bg-slate-700' },
+      pending: { title: 'Buscando conductor disponible...', badge: 'Buscando', color: 'text-blue-300 bg-blue-950/80 border border-blue-700/50' },
+      accepted: { title: '¡Conductor asignado! En camino', badge: 'En camino', color: 'text-sky-300 bg-sky-950/80 border border-sky-700/50' },
+      arrived: { title: '¡Tu conductor llegó! Te espera afuera', badge: 'En puerta', color: 'text-amber-300 bg-amber-500/20 border border-amber-400/40' },
+      in_progress: { title: 'Viaje en curso hacia tu destino', badge: 'En ruta', color: 'text-blue-200 bg-blue-600/30 border border-blue-500/40' },
+      completed: { title: 'Viaje finalizado. ¡Gracias por viajar con Transy!', badge: 'Completado', color: 'text-slate-200 bg-slate-800 border border-slate-700' },
       cancelled: { title: 'Viaje cancelado', badge: 'Cancelado', color: 'text-rose-300 bg-rose-500/20 border border-rose-500/30' }
     }
   },
   en: {
     subtitle: 'Connecticut Private Rides',
-    installApp: 'Install App',
+    whereToTitle: 'Where are you going?',
+    installApp: 'Install',
     enablePushTitle: 'Enable background push alerts',
     pushActiveBadge: 'Alerts active',
-    myTripsBtn: 'My Trips',
+    myTripsBtn: 'History',
+    rideTabBtn: 'Ride',
+    alertsTabBtn: 'Alerts',
     myTripsTitle: 'Trip History & Receipts',
     noTripsYet: 'No trips recorded on your account yet.',
     repeatRideBtn: 'Book again',
@@ -295,37 +302,37 @@ const TRANSLATIONS = {
     signupBtn: 'Create Account & Continue',
     processingAuth: 'Processing...',
     logoutTitle: 'Sign out',
-    useGps: 'Use my GPS',
+    useGps: 'My GPS',
     locating: 'Locating...',
     recenterTitle: 'Center map',
-    pinModeBtn: 'Move pin on map',
-    pinModeActive: 'Done (pin mode)',
-    pinHint: 'Tap "Move pin on map" to expand, adjust the green pin, and tap "Done" to return.',
+    pinModeBtn: 'Move pin',
+    pinModeActive: 'Done',
+    pinHint: 'Tap the map or drag the blue pin to adjust your pickup.',
     gpsAlert: 'Please enable location permissions on your phone to use GPS.',
     noGpsSupport: 'Your browser does not support GPS.',
     expressHeader: 'Connecticut Express',
     nowOption: 'Ride now',
-    scheduleOption: 'Schedule date & time',
+    scheduleOption: 'Schedule',
     dateLabel: 'Date',
     timeLabel: 'Time',
     scheduledBadge: 'Scheduled',
     yourName: 'Your name',
     namePlaceholder: 'e.g. John Smith',
     pickupLabel: 'Pickup location',
-    pickupPlaceholder: 'Type your exact address...',
+    pickupPlaceholder: 'Your pickup address...',
     dropoffLabel: 'Destination',
-    dropoffPlaceholder: 'Type exact address or airport...',
+    dropoffPlaceholder: 'Where to?',
     searchingAddr: 'Searching suggestions...',
     quotePendingHint: 'Enter your name, pickup, and destination to calculate your fare.',
     calculatingRoute: 'Calculating route and fare...',
     paymentMethodLabel: 'Payment method',
     payOnlineOption: 'Card / Apple Pay',
-    payDriverOption: 'Cash / Zelle at pickup',
+    payDriverOption: 'Cash / Zelle',
     payAndConfirmBtn: 'Pay & Confirm',
-    completeFieldsBtn: 'Enter name, pickup & destination',
+    completeFieldsBtn: 'Enter pickup & destination',
     redirectingPayment: 'Opening secure checkout...',
     verifyingPayment: 'Confirming your payment...',
-    paymentCancelledNotice: 'Payment was cancelled. You can try again or choose to pay the driver at pickup.',
+    paymentCancelledNotice: 'Payment was cancelled. You can try again or pay the driver at pickup.',
     paidOnlineBadge: 'PAID ONLINE',
     payOnPickupBadge: 'PAY AT PICKUP',
     requesting: 'Requesting...',
@@ -335,21 +342,21 @@ const TRANSLATIONS = {
     tapPhotoHint: 'Tap to enlarge',
     vehiclePhotoAlt: 'Assigned vehicle',
     closePreview: 'Close',
-    liveToPickup: 'Driver on the way to pick you up',
-    liveArrivedBanner: 'Your driver has arrived at pickup!',
+    liveToPickup: 'Driver on the way',
+    liveArrivedBanner: 'Your driver has arrived!',
     noShowCancelledBanner: (fee) =>
       `Ride cancelled as a no-show after 5 min wait${
         Number(fee) > 0 ? ` ($${Number(fee).toFixed(2)} fee)` : ''
       }.`,
-    liveToDropoff: 'En route to your destination',
+    liveToDropoff: 'En route to destination',
     liveRemaining: 'remaining live',
     waitingDriverGps: 'Waiting for live driver GPS...',
     originWord: 'Pickup',
     dropoffWord: 'Dropoff',
     serviceWord: 'Service',
     whenWord: 'When',
-    nowValue: 'As soon as possible (Now)',
-    smsBtn: 'Send Text (SMS)',
+    nowValue: 'Now',
+    smsBtn: 'SMS',
     whatsappBtn: 'WhatsApp',
     shareTripBtn: 'Share live trip',
     shareCopiedAlert: 'Trip details copied to clipboard.',
@@ -373,11 +380,11 @@ const TRANSLATIONS = {
       { id: 'TRANSY VIP', name: 'TRANSY VIP', desc: 'Executive / Airports', base: 14.0, perMile: 3.1, perMin: 0.45, eta: '8 min' }
     ],
     statuses: {
-      pending: { title: 'Looking for an available driver...', badge: 'Searching driver', color: 'text-amber-400 bg-amber-500/20' },
-      accepted: { title: 'Driver assigned! On the way to pick you up', badge: 'Driver assigned', color: 'text-emerald-400 bg-emerald-500/20' },
-      arrived: { title: 'Your driver has arrived! Waiting outside', badge: 'Driver Arrived', color: 'text-amber-300 bg-amber-500/25 border border-amber-400/40' },
-      in_progress: { title: 'Ride in progress to your destination', badge: 'In Transit', color: 'text-sky-400 bg-sky-500/20' },
-      completed: { title: 'Ride completed. Thank you for riding with Transy!', badge: 'Completed', color: 'text-slate-300 bg-slate-700' },
+      pending: { title: 'Looking for an available driver...', badge: 'Searching', color: 'text-blue-300 bg-blue-950/80 border border-blue-700/50' },
+      accepted: { title: 'Driver assigned! On the way', badge: 'On the way', color: 'text-sky-300 bg-sky-950/80 border border-sky-700/50' },
+      arrived: { title: 'Your driver has arrived! Waiting outside', badge: 'Arrived', color: 'text-amber-300 bg-amber-500/20 border border-amber-400/40' },
+      in_progress: { title: 'Ride in progress to your destination', badge: 'In Transit', color: 'text-blue-200 bg-blue-600/30 border border-blue-500/40' },
+      completed: { title: 'Ride completed. Thank you for riding with Transy!', badge: 'Completed', color: 'text-slate-200 bg-slate-800 border border-slate-700' },
       cancelled: { title: 'Ride cancelled', badge: 'Cancelled', color: 'text-rose-300 bg-rose-500/20 border border-rose-500/30' }
     }
   }
@@ -930,7 +937,7 @@ export default function App() {
   const handleRecenterMap = () => {
     if (!mapInstance.current) return;
     if (lastBoundsRef.current) {
-      mapInstance.current.fitBounds(lastBoundsRef.current, { padding: [38, 38], animate: true });
+      mapInstance.current.fitBounds(lastBoundsRef.current, { padding: [50, 50], animate: true });
     } else {
       mapInstance.current.flyTo([pickupCoords.lat, pickupCoords.lng], 14, {
         animate: true,
@@ -1024,21 +1031,21 @@ export default function App() {
 
     const pickupPinIcon = L.divIcon({
       className: '',
-      html: '<div class="transy-pin-pickup"></div>',
+      html: '<div style="width:16px;height:16px;border-radius:9999px;background:#3B82F6;border:3px solid #ffffff;box-shadow:0 0 14px rgba(59,130,246,0.9);"></div>',
       iconSize: [16, 16],
       iconAnchor: [8, 8],
     });
 
     const dropoffPinIcon = L.divIcon({
       className: '',
-      html: '<div class="transy-pin-dropoff"></div>',
+      html: '<div style="width:16px;height:16px;border-radius:4px;background:#0F172A;border:3px solid #60A5FA;box-shadow:0 0 12px rgba(96,165,250,0.85);"></div>',
       iconSize: [16, 16],
       iconAnchor: [8, 8],
     });
 
     const driverPulseIcon = L.divIcon({
       className: '',
-      html: '<div class="transy-pulse-marker"><span class="transy-pulse-ring"></span><span class="transy-pulse-core"></span></div>',
+      html: '<div style="position:relative;width:28px;height:28px;display:flex;align-items:center;justify-content:center;"><span style="position:absolute;inset:0;border-radius:9999px;background:rgba(59,130,246,0.35);animation:ping 1.6s cubic-bezier(0,0,0.2,1) infinite;"></span><span style="width:14px;height:14px;border-radius:9999px;background:#38BDF8;border:2.5px solid #ffffff;box-shadow:0 0 12px rgba(56,189,248,0.9);"></span></div>',
       iconSize: [28, 28],
       iconAnchor: [14, 14],
     });
@@ -1101,13 +1108,13 @@ export default function App() {
                 trackedRide.status === 'arrived'
                   ? '#fbbf24'
                   : trackedRide.status === 'accepted'
-                  ? '#10b981'
-                  : '#38bdf8';
+                  ? '#3B82F6'
+                  : '#38BDF8';
 
               L.polyline(coords, {
                 color: routeColor,
                 weight: 9,
-                opacity: 0.22,
+                opacity: 0.25,
                 lineCap: 'round'
               }).addTo(layerGroup.current);
 
@@ -1138,7 +1145,10 @@ export default function App() {
               const stageKey = `${trackedRide.id}-${trackedRide.status}`;
               if (lastFittedStageRef.current !== stageKey) {
                 lastFittedStageRef.current = stageKey;
-                mapInstance.current.fitBounds(bounds, { padding: [38, 38] });
+                mapInstance.current.fitBounds(bounds, {
+                  paddingTopLeft: [40, 80],
+                  paddingBottomRight: [40, 320]
+                });
               }
             }
             return;
@@ -1195,14 +1205,14 @@ export default function App() {
             const coords = route.geometry.coordinates.map(([lng, lat]) => [lat, lng]);
 
             L.polyline(coords, {
-              color: '#10b981',
+              color: '#3B82F6',
               weight: 9,
-              opacity: 0.22,
+              opacity: 0.25,
               lineCap: 'round'
             }).addTo(layerGroup.current);
 
             const polyline = L.polyline(coords, {
-              color: '#10b981',
+              color: '#60A5FA',
               weight: 4.5,
               opacity: 0.95,
               lineCap: 'round'
@@ -1224,7 +1234,10 @@ export default function App() {
 
             const bounds = polyline.getBounds();
             lastBoundsRef.current = bounds;
-            mapInstance.current.fitBounds(bounds, { padding: [38, 38] });
+            mapInstance.current.fitBounds(bounds, {
+              paddingTopLeft: [40, 80],
+              paddingBottomRight: [40, 340]
+            });
           }
         }
       } catch (err) {
@@ -1468,7 +1481,7 @@ export default function App() {
   };
 
   // -------------------------------------------------------------------------
-  // Manejadores de sesión, solicitud de viaje, Push, compartir y calificación
+  // Manejadores de sesión, solicitud de viaje, compartir y calificación
   // -------------------------------------------------------------------------
   const handlePassengerAuth = async (e) => {
     e.preventDefault();
@@ -1830,7 +1843,7 @@ export default function App() {
   };
 
   // -------------------------------------------------------------------------
-  // Vistas de carga y autenticación
+  // Vistas de carga y autenticación (Azul oscuro + Negro)
   // -------------------------------------------------------------------------
   const hasAssignedDriver =
     trackedRide &&
@@ -1856,7 +1869,7 @@ export default function App() {
 
   if (authLoading) {
     return (
-      <div className="min-h-screen bg-slate-950 flex items-center justify-center text-slate-400 text-sm">
+      <div className="min-h-screen bg-[#05070B] flex items-center justify-center text-slate-400 text-sm">
         {t.authLoadingText}
       </div>
     );
@@ -1869,25 +1882,25 @@ export default function App() {
       authPassword !== authConfirmPassword;
 
     return (
-      <div className="min-h-screen bg-slate-950 flex items-center justify-center p-4">
-        <div className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-2xl space-y-5">
+      <div className="min-h-screen bg-[#05070B] flex items-center justify-center p-4">
+        <div className="w-full max-w-md bg-[#0B1220] border border-[#1E293B] rounded-3xl p-6 shadow-2xl space-y-5">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-emerald-500 flex items-center justify-center font-black text-slate-950 text-lg">
+              <div className="w-11 h-11 rounded-2xl bg-[#1D4ED8] flex items-center justify-center font-black text-white text-xl shadow-lg shadow-blue-900/50">
                 T
               </div>
               <div>
-                <h1 className="text-base font-bold tracking-wider text-white leading-none">TRANSY</h1>
-                <p className="text-xs text-slate-400 mt-1">{t.authSubtitle}</p>
+                <h1 className="text-lg font-extrabold tracking-wider text-white leading-none">TRANSY</h1>
+                <p className="text-xs text-blue-300/80 mt-1">{t.authSubtitle}</p>
               </div>
             </div>
 
-            <div className="flex bg-slate-950 p-0.5 rounded-lg border border-slate-800 text-[11px] font-bold">
+            <div className="flex bg-[#05070B] p-0.5 rounded-lg border border-[#1E293B] text-[11px] font-bold">
               <button
                 type="button"
                 onClick={() => changeLang('en')}
                 className={`px-2 py-1 rounded-md transition ${
-                  lang === 'en' ? 'bg-slate-700 text-white' : 'text-slate-400 hover:text-white'
+                  lang === 'en' ? 'bg-[#1D4ED8] text-white' : 'text-slate-400 hover:text-white'
                 }`}
               >
                 EN
@@ -1896,7 +1909,7 @@ export default function App() {
                 type="button"
                 onClick={() => changeLang('es')}
                 className={`px-2 py-1 rounded-md transition ${
-                  lang === 'es' ? 'bg-slate-700 text-white' : 'text-slate-400 hover:text-white'
+                  lang === 'es' ? 'bg-[#1D4ED8] text-white' : 'text-slate-400 hover:text-white'
                 }`}
               >
                 ES
@@ -1904,7 +1917,7 @@ export default function App() {
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-2 bg-slate-950 p-1 rounded-xl border border-slate-800">
+          <div className="grid grid-cols-2 gap-2 bg-[#05070B] p-1 rounded-xl border border-[#1E293B]">
             <button
               type="button"
               onClick={() => {
@@ -1912,9 +1925,9 @@ export default function App() {
                 setAuthError('');
                 setAuthConfirmPassword('');
               }}
-              className={`py-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition ${
+              className={`py-2.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition ${
                 authMode === 'login'
-                  ? 'bg-emerald-500 text-slate-950'
+                  ? 'bg-[#1D4ED8] text-white'
                   : 'text-slate-400 hover:text-white'
               }`}
             >
@@ -1927,9 +1940,9 @@ export default function App() {
                 setAuthMode('signup');
                 setAuthError('');
               }}
-              className={`py-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition ${
+              className={`py-2.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition ${
                 authMode === 'signup'
-                  ? 'bg-emerald-500 text-slate-950'
+                  ? 'bg-[#1D4ED8] text-white'
                   : 'text-slate-400 hover:text-white'
               }`}
             >
@@ -1949,7 +1962,7 @@ export default function App() {
                     value={regFullName}
                     onChange={(e) => setRegFullName(e.target.value)}
                     placeholder={t.fullNamePlaceholder}
-                    className="w-full bg-slate-950 border border-slate-800 focus:border-emerald-500 rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
+                    className="w-full bg-[#05070B] border border-[#1E293B] focus:border-[#3B82F6] rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
                   />
                 </div>
 
@@ -1959,7 +1972,7 @@ export default function App() {
                     <select
                       value={authCountry}
                       onChange={(e) => setAuthCountry(e.target.value)}
-                      className="bg-slate-950 border border-slate-800 focus:border-emerald-500 rounded-xl px-2.5 py-2.5 text-xs text-white outline-none shrink-0"
+                      className="bg-[#05070B] border border-[#1E293B] focus:border-[#3B82F6] rounded-xl px-2.5 py-2.5 text-xs text-white outline-none shrink-0"
                     >
                       {COUNTRY_CODES.map((c) => (
                         <option key={c.code} value={c.code}>
@@ -1973,7 +1986,7 @@ export default function App() {
                       value={regPhone}
                       onChange={(e) => setRegPhone(e.target.value)}
                       placeholder={t.phonePlaceholder}
-                      className="w-full bg-slate-950 border border-slate-800 focus:border-emerald-500 rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
+                      className="w-full bg-[#05070B] border border-[#1E293B] focus:border-[#3B82F6] rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
                     />
                   </div>
                 </div>
@@ -1988,7 +2001,7 @@ export default function App() {
                 value={authEmail}
                 onChange={(e) => setAuthEmail(e.target.value)}
                 placeholder={t.emailPlaceholder}
-                className="w-full bg-slate-950 border border-slate-800 focus:border-emerald-500 rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
+                className="w-full bg-[#05070B] border border-[#1E293B] focus:border-[#3B82F6] rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
               />
             </div>
 
@@ -2002,7 +2015,7 @@ export default function App() {
                   value={authPassword}
                   onChange={(e) => setAuthPassword(e.target.value)}
                   placeholder={t.passwordPlaceholder}
-                  className="w-full bg-slate-950 border border-slate-800 focus:border-emerald-500 rounded-xl pl-3.5 pr-11 py-2.5 text-sm text-white outline-none"
+                  className="w-full bg-[#05070B] border border-[#1E293B] focus:border-[#3B82F6] rounded-xl pl-3.5 pr-11 py-2.5 text-sm text-white outline-none"
                 />
                 <button
                   type="button"
@@ -2025,10 +2038,10 @@ export default function App() {
                     value={authConfirmPassword}
                     onChange={(e) => setAuthConfirmPassword(e.target.value)}
                     placeholder={t.confirmPasswordPlaceholder}
-                    className={`w-full bg-slate-950 border rounded-xl pl-3.5 pr-11 py-2.5 text-sm text-white outline-none ${
+                    className={`w-full bg-[#05070B] border rounded-xl pl-3.5 pr-11 py-2.5 text-sm text-white outline-none ${
                       passwordsMismatch
                         ? 'border-rose-500 focus:border-rose-500'
-                        : 'border-slate-800 focus:border-emerald-500'
+                        : 'border-[#1E293B] focus:border-[#3B82F6]'
                     }`}
                   />
                   <button
@@ -2054,7 +2067,7 @@ export default function App() {
             <button
               type="submit"
               disabled={submittingAuth || passwordsMismatch}
-              className="w-full bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 font-bold py-3 rounded-xl transition text-sm"
+              className="w-full bg-[#1D4ED8] hover:bg-[#2563EB] disabled:opacity-50 text-white font-bold py-3.5 rounded-2xl transition shadow-lg shadow-blue-950/70 text-sm"
             >
               {submittingAuth
                 ? t.processingAuth
@@ -2069,75 +2082,58 @@ export default function App() {
   }
 
   // -------------------------------------------------------------------------
-  // Vista principal del pasajero
+  // Vista principal del pasajero: Mapa full-screen + Bottom Sheet azul oscuro
   // -------------------------------------------------------------------------
   return (
-    <div className="min-h-screen w-full overflow-x-hidden bg-slate-950 text-slate-100 font-sans pb-12">
-      {/* Encabezado */}
-      <header className="sticky top-0 z-30 bg-slate-900/95 backdrop-blur border-b border-slate-800 px-4 py-3">
-        <div className="max-w-xl mx-auto flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5 select-none min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-emerald-500 flex items-center justify-center font-black text-slate-950 text-lg shrink-0">
+    <div className="relative h-[100dvh] w-full overflow-hidden bg-[#05070B] text-[#F8FAFC] font-sans">
+      {/* Mapa de fondo a pantalla completa */}
+      <div ref={mapRef} className="fixed inset-0 z-0 bg-[#05070B]" />
+
+      {/* Gradiente superior sutil para legibilidad del header flotante */}
+      <div className="fixed top-0 inset-x-0 h-24 bg-gradient-to-b from-[#05070B]/90 via-[#05070B]/40 to-transparent pointer-events-none z-10" />
+
+      {/* Header flotante mínimo */}
+      <header className="fixed top-0 inset-x-0 z-30 px-4 pt-3.5">
+        <div className="max-w-lg mx-auto flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 bg-[#0B1220]/90 backdrop-blur-md border border-[#1E293B] px-3 py-2 rounded-full shadow-lg min-w-0">
+            <div className="w-7 h-7 rounded-full bg-[#1D4ED8] flex items-center justify-center font-black text-white text-xs shrink-0">
               T
             </div>
             <div className="min-w-0">
-              <h1 className="font-bold tracking-wider text-base leading-none truncate">TRANSY</h1>
-              <span className="text-[11px] text-emerald-400 font-medium truncate block">
+              <span className="font-bold tracking-wider text-xs text-white block leading-none">
+                TRANSY
+              </span>
+              <span className="text-[10px] text-blue-300/90 truncate block mt-0.5 max-w-[120px]">
                 {passengerProfile?.full_name || t.subtitle}
               </span>
             </div>
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => {
-                setSelectedReceiptRide(null);
-                setShowHistoryModal(true);
-              }}
-              className="px-2.5 py-1.5 rounded-lg bg-slate-950 hover:bg-slate-800 border border-slate-800 text-slate-200 text-xs font-bold flex items-center gap-1.5 transition"
-            >
-              <History className="w-3.5 h-3.5 text-emerald-400" />
-              <span className="hidden sm:inline">{t.myTripsBtn}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => registerPassengerPush(true)}
-              title={passengerPushReady ? t.pushActiveBadge : t.enablePushTitle}
-              className={`p-2 rounded-lg border transition ${
-                passengerPushReady
-                  ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
-                  : 'bg-amber-500/15 border-amber-500/40 text-amber-300 animate-pulse'
-              }`}
-            >
-              <Bell className="w-3.5 h-3.5" />
-            </button>
-
             {showInstallButton && (
               <button
                 type="button"
                 onClick={handleInstallClick}
-                className="px-2.5 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-300 text-xs font-bold flex items-center gap-1.5 transition"
+                className="px-3 py-2 rounded-full bg-[#1D4ED8]/90 hover:bg-[#2563EB] text-white text-xs font-bold flex items-center gap-1.5 shadow-lg backdrop-blur-md transition"
               >
                 <Download className="w-3.5 h-3.5" />
                 <span className="hidden sm:inline">{t.installApp}</span>
               </button>
             )}
 
-            <div className="flex bg-slate-950 p-0.5 rounded-lg border border-slate-800 text-[11px] font-bold">
+            <div className="flex bg-[#0B1220]/90 backdrop-blur-md p-0.5 rounded-full border border-[#1E293B] text-[10px] font-bold shadow-lg">
               <button
                 onClick={() => changeLang('en')}
-                className={`px-2 py-1 rounded-md transition ${
-                  lang === 'en' ? 'bg-slate-700 text-white' : 'text-slate-400 hover:text-white'
+                className={`px-2 py-1.5 rounded-full transition ${
+                  lang === 'en' ? 'bg-[#1D4ED8] text-white' : 'text-slate-400 hover:text-white'
                 }`}
               >
                 EN
               </button>
               <button
                 onClick={() => changeLang('es')}
-                className={`px-2 py-1 rounded-md transition ${
-                  lang === 'es' ? 'bg-slate-700 text-white' : 'text-slate-400 hover:text-white'
+                className={`px-2 py-1.5 rounded-full transition ${
+                  lang === 'es' ? 'bg-[#1D4ED8] text-white' : 'text-slate-400 hover:text-white'
                 }`}
               >
                 ES
@@ -2148,13 +2144,821 @@ export default function App() {
               type="button"
               onClick={handlePassengerLogout}
               title={t.logoutTitle}
-              className="p-2 rounded-lg bg-slate-950 hover:bg-rose-950/60 border border-slate-800 text-slate-400 hover:text-rose-300 transition"
+              className="p-2.5 rounded-full bg-[#0B1220]/90 hover:bg-rose-950/80 border border-[#1E293B] text-slate-300 hover:text-rose-300 backdrop-blur-md shadow-lg transition"
             >
               <LogOut className="w-3.5 h-3.5" />
             </button>
           </div>
         </div>
       </header>
+
+      {/* Banner superior en vivo cuando hay conductor asignado */}
+      {hasAssignedDriver && liveLegStats && (
+        <div className="fixed top-[72px] inset-x-0 z-20 px-4 pointer-events-none">
+          <div className="max-w-lg mx-auto bg-[#0B1220]/95 backdrop-blur-md border border-[#3B82F6]/50 rounded-2xl px-4 py-2.5 flex items-center justify-between gap-2 shadow-2xl pointer-events-auto">
+            <div className="min-w-0">
+              <div
+                className={`text-xs font-bold truncate ${
+                  trackedRide.status === 'arrived' ? 'text-amber-300' : 'text-blue-300'
+                }`}
+              >
+                {trackedRide.status === 'arrived'
+                  ? t.liveArrivedBanner
+                  : liveLegStats.phase === 'accepted'
+                  ? t.liveToPickup
+                  : t.liveToDropoff}
+              </div>
+              {!liveLegStats.hasDriverCoords && (
+                <div className="text-[10px] text-slate-400 truncate">{t.waitingDriverGps}</div>
+              )}
+            </div>
+            <div className="text-right shrink-0">
+              <div className="text-xs font-black text-white">
+                {liveLegStats.minutes} min • {liveLegStats.miles} mi
+              </div>
+              <div className="text-[10px] text-blue-300/80">{t.liveRemaining}</div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Botón flotante para recentrar mapa */}
+      <button
+        type="button"
+        onClick={handleRecenterMap}
+        title={t.recenterTitle}
+        className="fixed right-4 top-[134px] z-20 w-10 h-10 rounded-full bg-[#0B1220]/90 hover:bg-[#1E293B] active:scale-95 text-[#60A5FA] border border-[#1E293B] shadow-xl backdrop-blur-md flex items-center justify-center transition"
+      >
+        <LocateFixed className="w-4 h-4" />
+      </button>
+
+      {/* Bottom Sheet principal */}
+      <div className="fixed bottom-0 inset-x-0 z-20 flex flex-col items-center px-0 sm:px-4 pb-0">
+        <div className="w-full max-w-lg bg-[#0B1220]/95 backdrop-blur-xl border-t sm:border border-[#1E293B] rounded-t-3xl shadow-[0_-12px_40px_rgba(0,0,0,0.8)] max-h-[66dvh] flex flex-col overflow-hidden">
+          {/* Tirador visual estilo Lyft */}
+          <div className="flex justify-center pt-2.5 pb-1 shrink-0">
+            <div className="w-10 h-1 rounded-full bg-slate-700" />
+          </div>
+
+          <div className="overflow-y-auto px-4 pt-1 pb-24 space-y-3">
+            {verifyingPayment && (
+              <div className="bg-blue-950/80 border border-[#3B82F6]/50 text-blue-200 p-3 rounded-2xl text-xs flex items-center gap-2">
+                <CreditCard className="w-4 h-4 text-[#60A5FA] animate-pulse shrink-0" />
+                <span>{t.verifyingPayment}</span>
+              </div>
+            )}
+
+            {paymentNotice && (
+              <div className="bg-amber-950/80 border border-amber-500/50 text-amber-200 p-3 rounded-2xl text-xs flex items-center justify-between gap-2">
+                <span>{paymentNotice}</span>
+                <button
+                  onClick={() => setPaymentNotice(null)}
+                  className="text-amber-300 hover:text-white"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            )}
+
+            {dbError && (
+              <div className="bg-rose-950/80 border border-rose-500/50 text-rose-200 p-3 rounded-2xl text-xs flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+                <span>{dbError}</span>
+              </div>
+            )}
+
+            {trackedRide ? (
+              <div className="space-y-3.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span
+                      className={`text-[11px] font-bold px-3 py-1 rounded-full ${
+                        t.statuses[trackedRide.status]?.color || 'bg-slate-800 text-white'
+                      }`}
+                    >
+                      {t.statuses[trackedRide.status]?.badge || trackedRide.status}
+                    </span>
+                    {trackedRide.payment_status === 'paid' ? (
+                      <span className="text-[10px] font-extrabold px-2.5 py-1 rounded-full bg-blue-950 text-blue-300 border border-blue-700/60">
+                        {t.paidOnlineBadge}
+                      </span>
+                    ) : (
+                      <span className="text-[10px] font-bold px-2.5 py-1 rounded-full bg-[#05070B] text-slate-300 border border-[#1E293B]">
+                        {t.payOnPickupBadge}
+                      </span>
+                    )}
+                  </div>
+                  <span className="text-xl font-black text-white">
+                    ${(Number(trackedRide.fare || 0) + Number(trackedRide.tip || 0)).toFixed(2)}
+                  </span>
+                </div>
+
+                {trackedRide.status === 'arrived' && (
+                  <div className="bg-amber-500/15 border border-amber-400/50 rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2.5 text-amber-200 text-xs font-bold">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <BellRing className="w-4 h-4 text-amber-300 shrink-0 animate-bounce" />
+                      <span className="truncate">{t.liveArrivedBanner}</span>
+                    </div>
+                    <span className="text-sm font-black tabular-nums text-amber-300 shrink-0">
+                      {waitCountdownText}
+                    </span>
+                  </div>
+                )}
+
+                {trackedRide.status === 'cancelled' && trackedRide.cancelled_reason === 'no_show' && (
+                  <div className="bg-rose-950/60 border border-rose-500/50 rounded-2xl px-3.5 py-2.5 text-rose-200 text-xs font-bold">
+                    {t.noShowCancelledBanner(trackedRide.cancellation_fee || 0)}
+                  </div>
+                )}
+
+                <div>
+                  <h2 className="text-base font-bold text-white">
+                    {t.statuses[trackedRide.status]?.title}
+                  </h2>
+                  <p className="text-xs text-slate-400 mt-0.5">
+                    {t.serviceWord} {trackedRide.service_type} •{' '}
+                    {hasAssignedDriver && liveLegStats
+                      ? `${liveLegStats.miles} mi • ${liveLegStats.minutes} min (${t.liveRemaining})`
+                      : `${trackedRide.distance_miles} mi (${trackedRide.duration_min} min)`}
+                  </p>
+                </div>
+
+                <div className="space-y-2 text-xs bg-[#05070B] p-3.5 rounded-2xl border border-[#1E293B]">
+                  <div className="flex items-start gap-2">
+                    <Clock className="w-4 h-4 text-[#60A5FA] shrink-0 mt-0.5" />
+                    <span className="text-slate-200">
+                      <strong className="text-white">{t.whenWord}:</strong> {localizedWhenText}
+                    </span>
+                  </div>
+                  <div className="flex items-start gap-2">
+                    <MapPin className="w-4 h-4 text-[#3B82F6] shrink-0 mt-0.5" />
+                    <span className="text-slate-200">
+                      <strong className="text-white">{t.originWord}:</strong> {trackedRide.pickup}
+                    </span>
+                  </div>
+                  <div className="flex items-start gap-2">
+                    <Navigation className="w-4 h-4 text-[#93C5FD] shrink-0 mt-0.5" />
+                    <span className="text-slate-200">
+                      <strong className="text-white">{t.dropoffWord}:</strong> {trackedRide.dropoff}
+                    </span>
+                  </div>
+                </div>
+
+                {hasAssignedDriver &&
+                  (() => {
+                    const assignedPhoto = trackedRide?.driver_photo || DRIVER_PROFILE?.photoUrl || '';
+                    const assignedVehiclePhoto =
+                      trackedRide?.driver_vehicle_photo || DRIVER_PROFILE?.vehiclePhotoUrl || '';
+                    const assignedName =
+                      trackedRide?.driver_name || DRIVER_PROFILE?.name || 'Conductor Transy';
+                    const assignedVehicle =
+                      trackedRide?.driver_vehicle || DRIVER_PROFILE?.vehicle || 'Vehículo Transy';
+                    const assignedPlate = trackedRide?.driver_plate || '';
+                    const rawPhone = String(
+                      trackedRide?.driver_phone || DRIVER_PHONE || ''
+                    ).replace(/\D/g, '');
+                    const assignedPhone = rawPhone.length === 10 ? `1${rawPhone}` : rawPhone;
+
+                    return (
+                      <div className="space-y-2.5">
+                        <div className="flex items-center gap-3 bg-[#05070B] border border-[#1E293B] rounded-2xl p-3">
+                          <button
+                            type="button"
+                            onClick={() => setExpandedDriverModal(true)}
+                            title={t.tapPhotoHint}
+                            className="relative group shrink-0 focus:outline-none"
+                          >
+                            {assignedPhoto ? (
+                              <img
+                                src={assignedPhoto}
+                                alt={assignedName}
+                                className="w-13 h-13 rounded-full object-cover border-2 border-[#3B82F6] group-hover:scale-105 transition"
+                              />
+                            ) : (
+                              <div className="w-12 h-12 rounded-full bg-blue-950 border border-[#3B82F6]/60 flex items-center justify-center text-blue-300 font-bold text-sm">
+                                {driverInitials || assignedName.slice(0, 2).toUpperCase()}
+                              </div>
+                            )}
+                          </button>
+
+                          <div className="min-w-0 flex-1">
+                            <p className="text-[10px] uppercase tracking-wider text-[#60A5FA] font-bold">
+                              {t.driverCardLabel}
+                            </p>
+                            <p className="text-sm font-bold text-white truncate">{assignedName}</p>
+                            <p className="text-xs text-slate-300 truncate">
+                              {assignedVehicle}
+                              {assignedPlate ? ' • ' : ''}
+                              {assignedPlate && (
+                                <span className="font-bold text-blue-300 tracking-wide">
+                                  {assignedPlate}
+                                </span>
+                              )}
+                            </p>
+                          </div>
+
+                          {assignedVehiclePhoto && (
+                            <button
+                              type="button"
+                              onClick={() => setExpandedDriverModal(true)}
+                              className="shrink-0 focus:outline-none"
+                              title={t.vehiclePhotoAlt}
+                            >
+                              <img
+                                src={assignedVehiclePhoto}
+                                alt={t.vehiclePhotoAlt}
+                                className="w-16 h-12 rounded-xl object-cover border border-[#1E293B]"
+                              />
+                            </button>
+                          )}
+                        </div>
+
+                        <div className="grid grid-cols-3 gap-2">
+                          {assignedPhone && (
+                            <>
+                              <a
+                                href={`sms:${assignedPhone}&body=${encodeURIComponent(outboundMessage)}`}
+                                className="bg-[#1D4ED8] hover:bg-[#2563EB] text-white font-bold py-2.5 rounded-xl text-xs flex items-center justify-center gap-1.5 transition"
+                              >
+                                <MessageSquare className="w-3.5 h-3.5" />
+                                {t.smsBtn}
+                              </a>
+                              <a
+                                href={`https://wa.me/${assignedPhone}?text=${encodeURIComponent(
+                                  outboundMessage
+                                )}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="bg-[#05070B] hover:bg-[#1E293B] text-blue-300 border border-[#1E293B] font-bold py-2.5 rounded-xl text-xs flex items-center justify-center gap-1.5 transition"
+                              >
+                                <MessageCircle className="w-3.5 h-3.5" />
+                                {t.whatsappBtn}
+                              </a>
+                            </>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleShareLiveTrip(trackedRide, {
+                                name: assignedName,
+                                vehicle: assignedVehicle,
+                                plate: assignedPlate
+                              })
+                            }
+                            className={`bg-[#05070B] hover:bg-[#1E293B] text-slate-200 border border-[#1E293B] font-bold py-2.5 rounded-xl text-xs flex items-center justify-center gap-1.5 transition ${
+                              assignedPhone ? '' : 'col-span-3'
+                            }`}
+                          >
+                            <Share2 className="w-3.5 h-3.5 text-[#60A5FA]" />
+                            <span className="truncate">{assignedPhone ? 'Share' : t.shareTripBtn}</span>
+                          </button>
+                        </div>
+
+                        {expandedDriverModal && (
+                          <div
+                            onClick={() => setExpandedDriverModal(false)}
+                            className="fixed inset-0 z-50 bg-[#05070B]/90 backdrop-blur-md flex items-center justify-center p-4"
+                          >
+                            <div
+                              onClick={(e) => e.stopPropagation()}
+                              className="relative w-full max-w-xs bg-[#0B1220] border border-[#3B82F6]/40 rounded-3xl p-6 shadow-2xl flex flex-col items-center text-center space-y-4"
+                            >
+                              <button
+                                type="button"
+                                onClick={() => setExpandedDriverModal(false)}
+                                aria-label={t.closePreview}
+                                className="absolute top-3.5 right-3.5 w-8 h-8 rounded-full bg-[#05070B] hover:bg-[#1E293B] text-slate-300 flex items-center justify-center transition"
+                              >
+                                <X className="w-4 h-4" />
+                              </button>
+
+                              <span className="text-[10px] uppercase tracking-widest text-[#60A5FA] font-bold">
+                                {t.driverCardLabel}
+                              </span>
+
+                              <div className="p-1.5 rounded-full bg-gradient-to-tr from-[#1D4ED8] to-[#60A5FA] shadow-xl">
+                                {assignedPhoto ? (
+                                  <img
+                                    src={assignedPhoto}
+                                    alt={assignedName}
+                                    className="w-40 h-40 rounded-full object-cover border-4 border-[#05070B]"
+                                  />
+                                ) : (
+                                  <div className="w-40 h-40 rounded-full bg-[#05070B] flex items-center justify-center text-blue-300 font-black text-4xl">
+                                    {driverInitials || assignedName.slice(0, 2).toUpperCase()}
+                                  </div>
+                                )}
+                              </div>
+
+                              <div className="space-y-1">
+                                <h3 className="text-lg font-extrabold text-white">{assignedName}</h3>
+                                <p className="text-xs text-slate-300">{assignedVehicle}</p>
+                                {assignedPlate && (
+                                  <div className="inline-block px-3 py-1 rounded-full bg-blue-950 border border-[#3B82F6]/50 text-blue-200 font-black text-xs tracking-widest">
+                                    {assignedPlate}
+                                  </div>
+                                )}
+                              </div>
+
+                              {assignedVehiclePhoto && (
+                                <img
+                                  src={assignedVehiclePhoto}
+                                  alt={t.vehiclePhotoAlt}
+                                  className="w-full h-32 rounded-2xl object-cover border border-[#1E293B]"
+                                />
+                              )}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
+
+                {trackedRide.status === 'completed' && (
+                  <div className="bg-[#05070B] border border-[#1E293B] rounded-2xl p-4 space-y-3">
+                    {trackedRide.rating || ratingSubmittedRideId === trackedRide.id ? (
+                      <div className="text-center space-y-1.5 py-2">
+                        <p className="text-xs font-bold text-[#60A5FA]">{t.ratingSavedBadge}</p>
+                        <div className="flex justify-center gap-1">
+                          {[1, 2, 3, 4, 5].map((star) => (
+                            <Star
+                              key={star}
+                              className={`w-5 h-5 ${
+                                star <= (trackedRide.rating || ratingStars)
+                                  ? 'text-amber-400 fill-amber-400'
+                                  : 'text-slate-700'
+                              }`}
+                            />
+                          ))}
+                        </div>
+                      </div>
+                    ) : (
+                      <>
+                        <div className="text-center">
+                          <h3 className="text-sm font-bold text-white">{t.rateTitle}</h3>
+                          <p className="text-[11px] text-slate-400">{t.rateSubtitle}</p>
+                        </div>
+
+                        <div className="flex justify-center gap-2">
+                          {[1, 2, 3, 4, 5].map((star) => (
+                            <button
+                              key={star}
+                              type="button"
+                              onClick={() => setRatingStars(star)}
+                              className="p-1 transition hover:scale-110"
+                            >
+                              <Star
+                                className={`w-7 h-7 ${
+                                  star <= ratingStars
+                                    ? 'text-amber-400 fill-amber-400'
+                                    : 'text-slate-600'
+                                }`}
+                              />
+                            </button>
+                          ))}
+                        </div>
+
+                        <div className="space-y-1.5">
+                          <label className="text-[11px] text-slate-400 block">
+                            {t.tipSectionLabel}
+                          </label>
+                          <div className="grid grid-cols-4 gap-1.5">
+                            {[0, 2, 5, 10].map((amt) => {
+                              const isSelected = customTipInput === '' && selectedTip === amt;
+                              return (
+                                <button
+                                  key={amt}
+                                  type="button"
+                                  onClick={() => {
+                                    setSelectedTip(amt);
+                                    setCustomTipInput('');
+                                  }}
+                                  className={`py-2 rounded-lg text-xs font-bold border transition ${
+                                    isSelected
+                                      ? 'bg-[#1D4ED8] text-white border-[#3B82F6]'
+                                      : 'bg-[#0B1220] border-[#1E293B] text-slate-300 hover:border-slate-600'
+                                  }`}
+                                >
+                                  {amt === 0 ? '$0' : `$${amt}`}
+                                </button>
+                              );
+                            })}
+                          </div>
+                          <input
+                            type="number"
+                            min="0"
+                            step="1"
+                            value={customTipInput}
+                            onChange={(e) => setCustomTipInput(e.target.value)}
+                            placeholder={t.customTipPlaceholder}
+                            className="w-full bg-[#0B1220] border border-[#1E293B] focus:border-[#3B82F6] rounded-xl px-3 py-2 text-xs text-white outline-none"
+                          />
+                        </div>
+
+                        <input
+                          type="text"
+                          value={ratingComment}
+                          onChange={(e) => setRatingComment(e.target.value)}
+                          placeholder={t.commentPlaceholder}
+                          className="w-full bg-[#0B1220] border border-[#1E293B] focus:border-[#3B82F6] rounded-xl px-3 py-2 text-xs text-white outline-none"
+                        />
+
+                        <button
+                          type="button"
+                          disabled={submittingRating}
+                          onClick={() => handleSubmitRatingAndTip(trackedRide)}
+                          className="w-full bg-[#1D4ED8] hover:bg-[#2563EB] text-white font-bold py-2.5 rounded-xl text-xs transition"
+                        >
+                          {submittingRating ? t.savingRating : t.submitRatingBtn}
+                        </button>
+                      </>
+                    )}
+                  </div>
+                )}
+
+                {trackedRide.status === 'completed' || trackedRide.status === 'cancelled' ? (
+                  <button
+                    onClick={handleDismissTrackedRide}
+                    className="w-full bg-[#1D4ED8] hover:bg-[#2563EB] text-white font-bold py-3 rounded-2xl text-xs transition"
+                  >
+                    {t.bookAnother}
+                  </button>
+                ) : (
+                  <button
+                    onClick={() => handleCancelRide(trackedRide)}
+                    className="w-full bg-transparent hover:bg-rose-950/40 text-slate-400 hover:text-rose-300 font-medium py-2 rounded-xl text-xs"
+                  >
+                    {t.cancelRide}
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {/* Título estilo Lyft */}
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="text-xl font-extrabold text-white tracking-tight">
+                    {t.whereToTitle}
+                  </h2>
+                  {hasCalculatedQuote ? (
+                    <span className="text-xs font-bold text-[#60A5FA] bg-blue-950/80 border border-blue-800/60 px-2.5 py-1 rounded-full">
+                      {routeStats.miles} mi • {routeStats.minutes} min
+                    </span>
+                  ) : (
+                    calculatingQuote && (
+                      <span className="text-[11px] text-blue-300">{t.calculatingRoute}</span>
+                    )
+                  )}
+                </div>
+
+                {/* Buscador principal de destino resaltado en azul */}
+                <div className="relative">
+                  <div className="flex items-center bg-[#05070B] border-2 border-[#3B82F6] rounded-2xl px-3.5 py-3 shadow-lg shadow-blue-950/40">
+                    <Search className="w-4 h-4 text-[#60A5FA] mr-2.5 shrink-0" />
+                    <input
+                      type="text"
+                      value={dropoffText}
+                      onChange={(e) => searchAddress(e.target.value, 'dropoff')}
+                      onBlur={() => {
+                        setTimeout(() => {
+                          setDropoffSuggestions([]);
+                          geocodeExactText(dropoffText, 'dropoff');
+                        }, 180);
+                      }}
+                      placeholder={t.dropoffPlaceholder}
+                      className="bg-transparent w-full text-sm font-medium text-white placeholder-slate-400 focus:outline-none"
+                    />
+                    {dropoffText && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDropoffText('');
+                          setHasDropoffSelected(false);
+                          setDropoffSuggestions([]);
+                        }}
+                        className="text-slate-400 hover:text-white ml-1"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    )}
+                  </div>
+                  {searchingField === 'dropoff' && (
+                    <div className="text-[11px] text-slate-400 mt-1 px-1">{t.searchingAddr}</div>
+                  )}
+                  {dropoffSuggestions.length > 0 && (
+                    <div className="absolute left-0 right-0 mt-1.5 bg-[#0B1220] border border-[#1E293B] rounded-2xl shadow-2xl z-40 overflow-hidden max-h-52 overflow-y-auto">
+                      {dropoffSuggestions.map((item, idx) => (
+                        <button
+                          key={idx}
+                          type="button"
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => {
+                            setDropoffText(item.label);
+                            setDropoffCoords({ lat: item.lat, lng: item.lng });
+                            setHasDropoffSelected(true);
+                            setDropoffSuggestions([]);
+                          }}
+                          className="w-full text-left px-3.5 py-2.5 hover:bg-[#1E293B] border-b border-[#1E293B]/60 last:border-0 flex items-start gap-2.5"
+                        >
+                          <Navigation className="w-4 h-4 text-[#60A5FA] shrink-0 mt-0.5" />
+                          <div className="min-w-0">
+                            <div className="text-xs font-semibold text-white truncate">
+                              {item.title}
+                            </div>
+                            {item.subtitle && (
+                              <div className="text-[11px] text-slate-400 truncate">
+                                {item.subtitle}
+                              </div>
+                            )}
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Píldoras rápidas estilo Lyft: Programar / GPS / Mover pin */}
+                <div className="flex items-center gap-2 overflow-x-auto pb-0.5 no-scrollbar">
+                  <button
+                    type="button"
+                    onClick={() => setIsScheduled((prev) => !prev)}
+                    className={`shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1.5 border transition ${
+                      isScheduled
+                        ? 'bg-[#1D4ED8] text-white border-[#3B82F6]'
+                        : 'bg-[#05070B] text-slate-300 border-[#1E293B] hover:border-slate-600'
+                    }`}
+                  >
+                    <Calendar className="w-3.5 h-3.5" />
+                    {isScheduled ? t.scheduledBadge : t.scheduleOption}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleUseCurrentGPS(false)}
+                    disabled={gpsLoading}
+                    className="shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1.5 bg-[#05070B] text-blue-300 border border-[#1E293B] hover:border-[#3B82F6] transition"
+                  >
+                    <Compass className={`w-3.5 h-3.5 ${gpsLoading ? 'animate-spin' : ''}`} />
+                    {gpsLoading ? t.locating : t.useGps}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setPinAdjustMode((prev) => !prev)}
+                    className={`shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1.5 border transition ${
+                      pinAdjustMode
+                        ? 'bg-[#1D4ED8] text-white border-[#3B82F6]'
+                        : 'bg-[#05070B] text-slate-300 border-[#1E293B] hover:border-slate-600'
+                    }`}
+                  >
+                    {pinAdjustMode ? <Check className="w-3.5 h-3.5" /> : <Move className="w-3.5 h-3.5" />}
+                    {pinAdjustMode ? t.pinModeActive : t.pinModeBtn}
+                  </button>
+                </div>
+
+                {isScheduled && (
+                  <div className="grid grid-cols-2 gap-2 bg-[#05070B] border border-[#3B82F6]/40 p-2.5 rounded-2xl">
+                    <div>
+                      <label className="text-[10px] text-slate-400 mb-0.5 block">{t.dateLabel}</label>
+                      <input
+                        type="date"
+                        value={scheduledDate}
+                        onChange={(e) => setScheduledDate(e.target.value)}
+                        className="w-full bg-[#0B1220] border border-[#1E293B] rounded-lg px-2 py-1.5 text-xs text-white focus:border-[#3B82F6] outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[10px] text-slate-400 mb-0.5 block">{t.timeLabel}</label>
+                      <input
+                        type="time"
+                        value={scheduledTime}
+                        onChange={(e) => setScheduledTime(e.target.value)}
+                        className="w-full bg-[#0B1220] border border-[#1E293B] rounded-lg px-2 py-1.5 text-xs text-white focus:border-[#3B82F6] outline-none"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {/* Punto de partida + Nombre */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <div className="relative">
+                    <div className="flex items-center bg-[#05070B] border border-[#1E293B] rounded-xl px-3 py-2 focus-within:border-[#3B82F6]">
+                      <MapPin className="w-3.5 h-3.5 text-[#3B82F6] mr-2 shrink-0" />
+                      <input
+                        type="text"
+                        value={pickupText}
+                        onChange={(e) => searchAddress(e.target.value, 'pickup')}
+                        onBlur={() => {
+                          setTimeout(() => {
+                            setPickupSuggestions([]);
+                            geocodeExactText(pickupText, 'pickup');
+                          }, 180);
+                        }}
+                        placeholder={t.pickupPlaceholder}
+                        className="bg-transparent w-full text-xs text-white placeholder-slate-500 focus:outline-none"
+                      />
+                      {pickupText && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPickupText('');
+                            setHasPickupSelected(false);
+                            setPickupSuggestions([]);
+                          }}
+                          className="text-slate-400 hover:text-white ml-1"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                    {pickupSuggestions.length > 0 && (
+                      <div className="absolute left-0 right-0 mt-1 bg-[#0B1220] border border-[#1E293B] rounded-xl shadow-2xl z-40 overflow-hidden max-h-44 overflow-y-auto">
+                        {pickupSuggestions.map((item, idx) => (
+                          <button
+                            key={idx}
+                            type="button"
+                            onMouseDown={(e) => e.preventDefault()}
+                            onClick={() => {
+                              setPickupText(item.label);
+                              setPickupCoords({ lat: item.lat, lng: item.lng });
+                              setHasPickupSelected(true);
+                              setPickupSuggestions([]);
+                            }}
+                            className="w-full text-left px-3 py-2 hover:bg-[#1E293B] border-b border-[#1E293B]/60 last:border-0 flex items-start gap-2"
+                          >
+                            <MapPin className="w-3.5 h-3.5 text-[#3B82F6] shrink-0 mt-0.5" />
+                            <div className="min-w-0">
+                              <div className="text-xs font-semibold text-white truncate">
+                                {item.title}
+                              </div>
+                              {item.subtitle && (
+                                <div className="text-[10px] text-slate-400 truncate">
+                                  {item.subtitle}
+                                </div>
+                              )}
+                            </div>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="flex items-center bg-[#05070B] border border-[#1E293B] rounded-xl px-3 py-2 focus-within:border-[#3B82F6]">
+                    <User className="w-3.5 h-3.5 text-slate-400 mr-2 shrink-0" />
+                    <input
+                      type="text"
+                      value={passengerName}
+                      onChange={(e) => setPassengerName(e.target.value)}
+                      placeholder={t.namePlaceholder}
+                      className="bg-transparent w-full text-xs text-white placeholder-slate-500 focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                {/* Selección de tarifa */}
+                <div className="space-y-1.5">
+                  {t.tiers.map((tier) => {
+                    const active = selectedTier === tier.id;
+                    const tierPrice = calculatePrice(tier);
+                    return (
+                      <button
+                        key={tier.id}
+                        type="button"
+                        onClick={() => setSelectedTier(tier.id)}
+                        className={`w-full flex items-center justify-between px-3 py-2.5 rounded-2xl border transition text-left ${
+                          active
+                            ? 'bg-[#1D4ED8]/20 border-[#3B82F6]'
+                            : 'bg-[#05070B] border-[#1E293B] hover:border-slate-700'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2.5">
+                          <div
+                            className={`p-2 rounded-xl ${
+                              active
+                                ? 'bg-[#1D4ED8] text-white'
+                                : 'bg-[#0B1220] text-slate-400 border border-[#1E293B]'
+                            }`}
+                          >
+                            <Car className="w-4 h-4" />
+                          </div>
+                          <div>
+                            <div className="font-bold text-xs text-white">{tier.name}</div>
+                            <div className="text-[11px] text-slate-400">{tier.desc}</div>
+                          </div>
+                        </div>
+                        {tierPrice && (
+                          <div className="text-right">
+                            <div className="font-extrabold text-sm text-white">${tierPrice}</div>
+                            <div className="text-[10px] text-[#60A5FA] font-medium">
+                              {isScheduled ? t.scheduledBadge : tier.eta}
+                            </div>
+                          </div>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Método de pago */}
+                <div className="grid grid-cols-2 gap-1.5 bg-[#05070B] p-1 rounded-xl border border-[#1E293B]">
+                  <button
+                    type="button"
+                    onClick={() => setPaymentMode('online')}
+                    className={`py-2 px-2 rounded-lg text-[11px] font-bold transition flex items-center justify-center gap-1.5 ${
+                      paymentMode === 'online'
+                        ? 'bg-[#1D4ED8] text-white'
+                        : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    <CreditCard className="w-3.5 h-3.5 shrink-0" />
+                    <span>{t.payOnlineOption}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPaymentMode('cash')}
+                    className={`py-2 px-2 rounded-lg text-[11px] font-bold transition flex items-center justify-center gap-1.5 ${
+                      paymentMode === 'cash'
+                        ? 'bg-[#1D4ED8] text-white'
+                        : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    <Banknote className="w-3.5 h-3.5 shrink-0" />
+                    <span>{t.payDriverOption}</span>
+                  </button>
+                </div>
+
+                {/* Botón principal */}
+                <button
+                  type="button"
+                  onClick={handleRequestRide}
+                  disabled={loading || verifyingPayment || !hasCalculatedQuote}
+                  className="w-full bg-[#1D4ED8] hover:bg-[#2563EB] disabled:opacity-45 disabled:cursor-not-allowed text-white font-bold py-3.5 rounded-2xl transition shadow-lg shadow-blue-950/70 text-sm"
+                >
+                  {loading
+                    ? paymentMode === 'online'
+                      ? t.redirectingPayment
+                      : t.requesting
+                    : !hasCalculatedQuote
+                    ? t.completeFieldsBtn
+                    : paymentMode === 'online'
+                    ? `${t.payAndConfirmBtn} ${selectedTier}`
+                    : `${t.confirmBtn} ${selectedTier}`}
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Barra inferior flotante tipo píldora (estilo Lyft) */}
+      <nav className="fixed bottom-4 inset-x-0 z-30 flex justify-center pointer-events-none">
+        <div className="pointer-events-auto flex items-center gap-2 bg-[#05070B]/90 backdrop-blur-xl border border-[#1E293B] px-3 py-2 rounded-full shadow-2xl">
+          <button
+            type="button"
+            onClick={() => {
+              setShowHistoryModal(false);
+              setSelectedReceiptRide(null);
+            }}
+            className={`px-4 py-1.5 rounded-full text-xs font-bold flex items-center gap-1.5 transition ${
+              !showHistoryModal
+                ? 'bg-[#1D4ED8] text-white shadow-md shadow-blue-900/50'
+                : 'text-slate-400 hover:text-white'
+            }`}
+          >
+            <Car className="w-4 h-4" />
+            <span>{t.rideTabBtn}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedReceiptRide(null);
+              setShowHistoryModal(true);
+            }}
+            className={`px-4 py-1.5 rounded-full text-xs font-bold flex items-center gap-1.5 transition ${
+              showHistoryModal
+                ? 'bg-[#1D4ED8] text-white shadow-md shadow-blue-900/50'
+                : 'text-slate-400 hover:text-white'
+            }`}
+          >
+            <History className="w-4 h-4" />
+            <span>{t.myTripsBtn}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => registerPassengerPush(true)}
+            title={passengerPushReady ? t.pushActiveBadge : t.enablePushTitle}
+            className={`px-3 py-1.5 rounded-full text-xs font-bold flex items-center gap-1.5 transition ${
+              passengerPushReady
+                ? 'text-[#60A5FA] bg-blue-950/60 border border-blue-800/60'
+                : 'text-amber-300 bg-amber-500/15 border border-amber-500/40 animate-pulse'
+            }`}
+          >
+            <Bell className="w-4 h-4" />
+            <span className="hidden sm:inline">{t.alertsTabBtn}</span>
+          </button>
+        </div>
+      </nav>
 
       {/* Modal de Historial y Recibos */}
       {showHistoryModal && (
@@ -2163,15 +2967,15 @@ export default function App() {
             setShowHistoryModal(false);
             setSelectedReceiptRide(null);
           }}
-          className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-[#05070B]/85 backdrop-blur-sm flex items-center justify-center p-4"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-2xl space-y-4 max-h-[82vh] flex flex-col"
+            className="w-full max-w-md bg-[#0B1220] border border-[#1E293B] rounded-3xl p-5 shadow-2xl space-y-4 max-h-[82vh] flex flex-col"
           >
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <Receipt className="w-5 h-5 text-emerald-400" />
+                <Receipt className="w-5 h-5 text-[#60A5FA]" />
                 <h2 className="text-base font-bold text-white">
                   {selectedReceiptRide ? t.receiptTitle : t.myTripsTitle}
                 </h2>
@@ -2185,7 +2989,7 @@ export default function App() {
                     setShowHistoryModal(false);
                   }
                 }}
-                className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300"
+                className="p-1.5 rounded-full bg-[#05070B] hover:bg-[#1E293B] text-slate-300"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -2193,9 +2997,9 @@ export default function App() {
 
             {selectedReceiptRide ? (
               <div className="space-y-3 text-xs overflow-y-auto pr-1">
-                <div className="bg-slate-950 border border-slate-800 rounded-xl p-4 space-y-2.5">
+                <div className="bg-[#05070B] border border-[#1E293B] rounded-2xl p-4 space-y-2.5">
                   <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-bold text-emerald-400 uppercase">
+                    <span className="text-[11px] font-bold text-[#60A5FA] uppercase">
                       {selectedReceiptRide.service_type || 'TRANSY X'}
                     </span>
                     <span className="text-[11px] text-slate-400">
@@ -2203,17 +3007,17 @@ export default function App() {
                     </span>
                   </div>
                   <p className="text-slate-200">
-                    <strong>{t.originWord}:</strong> {selectedReceiptRide.pickup}
+                    <strong className="text-white">{t.originWord}:</strong> {selectedReceiptRide.pickup}
                   </p>
                   <p className="text-slate-200">
-                    <strong>{t.dropoffWord}:</strong> {selectedReceiptRide.dropoff}
+                    <strong className="text-white">{t.dropoffWord}:</strong> {selectedReceiptRide.dropoff}
                   </p>
                   {selectedReceiptRide.driver_name && (
                     <p className="text-slate-400">
                       {t.driverCardLabel}: <strong className="text-white">{selectedReceiptRide.driver_name}</strong> ({selectedReceiptRide.driver_plate})
                     </p>
                   )}
-                  <div className="border-t border-slate-800 pt-2.5 space-y-1">
+                  <div className="border-t border-[#1E293B] pt-2.5 space-y-1">
                     <div className="flex justify-between text-slate-300">
                       <span>{t.baseFareLabel}</span>
                       <span>${Number(selectedReceiptRide.fare || 0).toFixed(2)}</span>
@@ -2222,7 +3026,7 @@ export default function App() {
                       <span>{t.tipReceiptLabel}</span>
                       <span>${Number(selectedReceiptRide.tip || 0).toFixed(2)}</span>
                     </div>
-                    <div className="flex justify-between text-sm font-black text-emerald-400 pt-1 border-t border-slate-800/80">
+                    <div className="flex justify-between text-sm font-black text-[#60A5FA] pt-1 border-t border-[#1E293B]">
                       <span>{t.totalPaidLabel}</span>
                       <span>
                         $
@@ -2238,7 +3042,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => handleRepeatTripFromHistory(selectedReceiptRide)}
-                  className="w-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold py-2.5 rounded-xl flex items-center justify-center gap-1.5"
+                  className="w-full bg-[#1D4ED8] hover:bg-[#2563EB] text-white font-bold py-3 rounded-2xl flex items-center justify-center gap-1.5"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
                   {t.repeatRideBtn}
@@ -2249,15 +3053,14 @@ export default function App() {
             ) : (
               <div className="space-y-2.5 overflow-y-auto pr-1">
                 {myPastRides.map((item) => {
-                  const totalItem =
-                    Number(item.fare || 0) + Number(item.tip || 0);
+                  const totalItem = Number(item.fare || 0) + Number(item.tip || 0);
                   return (
                     <div
                       key={item.id}
-                      className="bg-slate-950 border border-slate-800 rounded-xl p-3 space-y-2"
+                      className="bg-[#05070B] border border-[#1E293B] rounded-2xl p-3.5 space-y-2"
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-[11px] font-bold text-emerald-400">
+                        <span className="text-[11px] font-bold text-[#60A5FA]">
                           {item.service_type || 'TRANSY'} •{' '}
                           {new Date(item.created_at).toLocaleDateString()}
                         </span>
@@ -2272,14 +3075,14 @@ export default function App() {
                         <button
                           type="button"
                           onClick={() => setSelectedReceiptRide(item)}
-                          className="flex-1 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200"
+                          className="flex-1 py-1.5 rounded-xl bg-[#0B1220] hover:bg-[#1E293B] border border-[#1E293B] text-xs font-semibold text-slate-200"
                         >
                           {t.viewReceiptBtn}
                         </button>
                         <button
                           type="button"
                           onClick={() => handleRepeatTripFromHistory(item)}
-                          className="flex-1 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-xs font-bold text-emerald-300 flex items-center justify-center gap-1"
+                          className="flex-1 py-1.5 rounded-xl bg-[#1D4ED8]/20 hover:bg-[#1D4ED8]/30 border border-[#3B82F6]/40 text-xs font-bold text-blue-300 flex items-center justify-center gap-1"
                         >
                           <RotateCcw className="w-3 h-3" />
                           {t.repeatRideBtn}
@@ -2294,11 +3097,12 @@ export default function App() {
         </div>
       )}
 
+      {/* Guía instalación iOS */}
       {showIosGuide && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-4">
-          <div className="bg-slate-900 border border-emerald-500/40 rounded-2xl p-5 w-full max-w-sm space-y-3 shadow-2xl">
+        <div className="fixed inset-0 z-50 bg-[#05070B]/85 backdrop-blur-sm flex items-end sm:items-center justify-center p-4">
+          <div className="bg-[#0B1220] border border-[#3B82F6]/40 rounded-3xl p-5 w-full max-w-sm space-y-3 shadow-2xl">
             <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2 text-emerald-400 font-bold text-sm">
+              <div className="flex items-center gap-2 text-[#60A5FA] font-bold text-sm">
                 <Share className="w-4 h-4" />
                 {t.iosInstallTitle}
               </div>
@@ -2315,818 +3119,13 @@ export default function App() {
             <button
               type="button"
               onClick={() => setShowIosGuide(false)}
-              className="w-full py-2.5 rounded-xl bg-emerald-500 text-slate-950 text-xs font-bold"
+              className="w-full py-2.5 rounded-2xl bg-[#1D4ED8] text-white text-xs font-bold"
             >
               {t.understood}
             </button>
           </div>
         </div>
       )}
-
-      {verifyingPayment && (
-        <div className="max-w-xl mx-auto mt-4 px-4">
-          <div className="bg-emerald-950/80 border border-emerald-500/50 text-emerald-200 p-3 rounded-xl text-sm flex items-center gap-2">
-            <CreditCard className="w-5 h-5 text-emerald-400 animate-pulse shrink-0" />
-            <span>{t.verifyingPayment}</span>
-          </div>
-        </div>
-      )}
-
-      {paymentNotice && (
-        <div className="max-w-xl mx-auto mt-4 px-4">
-          <div className="bg-amber-950/80 border border-amber-500/50 text-amber-200 p-3 rounded-xl text-xs flex items-center justify-between gap-2">
-            <span>{paymentNotice}</span>
-            <button
-              onClick={() => setPaymentNotice(null)}
-              className="text-amber-300 hover:text-white"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
-      )}
-
-      {dbError && (
-        <div className="max-w-xl mx-auto mt-4 px-4">
-          <div className="bg-red-950/80 border border-red-500/50 text-red-200 p-3 rounded-xl text-sm flex items-center gap-2">
-            <AlertCircle className="w-5 h-5 text-red-400 shrink-0" />
-            <span>Error: {dbError}</span>
-          </div>
-        </div>
-      )}
-
-      <main className="max-w-xl w-full mx-auto px-4 pt-4 space-y-4">
-        <div className="space-y-1.5">
-          <div
-            style={{ height: '224px' }}
-            className={`relative rounded-2xl overflow-hidden border shadow-xl bg-slate-950 transition-colors duration-200 ${
-              trackedRide?.status === 'arrived'
-                ? 'border-amber-400'
-                : pinAdjustMode || hasAssignedDriver
-                ? 'border-emerald-500/70'
-                : 'border-slate-800'
-            }`}
-          >
-            <div ref={mapRef} className="w-full h-full z-10" />
-
-            {hasAssignedDriver && liveLegStats && (
-              <div className="absolute top-3 left-3 right-3 z-20 bg-slate-950/90 backdrop-blur border border-emerald-500/40 rounded-xl px-3 py-2 flex items-center justify-between gap-2 shadow-lg">
-                <div className="min-w-0">
-                  <div
-                    className={`text-[11px] font-bold truncate ${
-                      trackedRide.status === 'arrived'
-                        ? 'text-amber-300'
-                        : 'text-emerald-400'
-                    }`}
-                  >
-                    {trackedRide.status === 'arrived'
-                      ? t.liveArrivedBanner
-                      : liveLegStats.phase === 'accepted'
-                      ? t.liveToPickup
-                      : t.liveToDropoff}
-                  </div>
-                  {!liveLegStats.hasDriverCoords && (
-                    <div className="text-[10px] text-slate-400 truncate">{t.waitingDriverGps}</div>
-                  )}
-                </div>
-                <div className="text-right shrink-0">
-                  <div className="text-xs font-black text-white">
-                    {liveLegStats.minutes} min • {liveLegStats.miles} mi
-                  </div>
-                  <div className="text-[10px] text-slate-400">{t.liveRemaining}</div>
-                </div>
-              </div>
-            )}
-
-            <button
-              type="button"
-              onClick={handleRecenterMap}
-              title={t.recenterTitle}
-              className={`absolute right-3 z-20 w-9 h-9 rounded-full bg-slate-900/90 hover:bg-slate-800 active:scale-95 text-emerald-400 border border-slate-700/80 shadow-lg backdrop-blur flex items-center justify-center transition ${
-                hasAssignedDriver && liveLegStats ? 'top-16' : 'top-3'
-              }`}
-            >
-              <LocateFixed className="w-4 h-4" />
-            </button>
-
-            {!hasAssignedDriver && (
-              <div className="absolute bottom-3 right-3 z-20 flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setPinAdjustMode((prev) => !prev)}
-                  className={`px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 shadow-lg border transition ${
-                    pinAdjustMode
-                      ? 'bg-emerald-500 text-slate-950 border-emerald-300 font-bold'
-                      : 'bg-slate-900/90 hover:bg-slate-800 text-white border-slate-700'
-                  }`}
-                >
-                  {pinAdjustMode ? (
-                    <Check className="w-3.5 h-3.5" />
-                  ) : (
-                    <Move className="w-3.5 h-3.5" />
-                  )}
-                  {pinAdjustMode ? t.pinModeActive : t.pinModeBtn}
-                </button>
-
-                {!pinAdjustMode && (
-                  <button
-                    type="button"
-                    onClick={() => handleUseCurrentGPS(false)}
-                    disabled={gpsLoading}
-                    className="bg-slate-900/90 hover:bg-slate-800 text-emerald-400 border border-emerald-500/40 px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 shadow-lg"
-                  >
-                    <Compass className={`w-4 h-4 ${gpsLoading ? 'animate-spin' : ''}`} />
-                    {gpsLoading ? t.locating : t.useGps}
-                  </button>
-                )}
-              </div>
-            )}
-          </div>
-          {!hasAssignedDriver && <p className="text-[11px] text-slate-400 px-1">{t.pinHint}</p>}
-        </div>
-
-        {trackedRide ? (
-          <div className="bg-slate-900 border border-emerald-500/50 rounded-2xl p-5 space-y-4 shadow-2xl">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 flex-wrap">
-                <span
-                  className={`text-xs font-bold px-3 py-1 rounded-full ${
-                    t.statuses[trackedRide.status]?.color || 'bg-slate-800 text-white'
-                  }`}
-                >
-                  {t.statuses[trackedRide.status]?.badge || trackedRide.status}
-                </span>
-                {trackedRide.payment_status === 'paid' ? (
-                  <span className="text-[10px] font-extrabold px-2.5 py-1 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
-                    {t.paidOnlineBadge}
-                  </span>
-                ) : (
-                  <span className="text-[10px] font-bold px-2.5 py-1 rounded-full bg-slate-800 text-slate-300">
-                    {t.payOnPickupBadge}
-                  </span>
-                )}
-              </div>
-              <span className="text-lg font-black text-white">
-                $ {(Number(trackedRide.fare || 0) + Number(trackedRide.tip || 0)).toFixed(2)}
-              </span>
-            </div>
-
-            {trackedRide.status === 'arrived' && (
-              <div className="bg-amber-500/15 border border-amber-400/50 rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-2.5 text-amber-200 text-xs font-bold">
-                <div className="flex items-center gap-2 min-w-0">
-                  <BellRing className="w-4 h-4 text-amber-300 shrink-0 animate-bounce" />
-                  <span className="truncate">{t.liveArrivedBanner}</span>
-                </div>
-                <span className="text-sm font-black tabular-nums text-amber-300 shrink-0">
-                  {waitCountdownText}
-                </span>
-              </div>
-            )}
-
-            {trackedRide.status === 'cancelled' && trackedRide.cancelled_reason === 'no_show' && (
-              <div className="bg-rose-950/60 border border-rose-500/50 rounded-xl px-3.5 py-2.5 text-rose-200 text-xs font-bold">
-                {t.noShowCancelledBanner(trackedRide.cancellation_fee || 0)}
-              </div>
-            )}
-
-            <div>
-              <h2 className="text-base font-bold text-white">
-                {t.statuses[trackedRide.status]?.title}
-              </h2>
-              <p className="text-xs text-slate-400 mt-0.5">
-                {t.serviceWord} {trackedRide.service_type} •{' '}
-                {hasAssignedDriver && liveLegStats
-                  ? `${liveLegStats.miles} mi • ${liveLegStats.minutes} min (${t.liveRemaining})`
-                  : `${trackedRide.distance_miles} mi (${trackedRide.duration_min} min)`}
-              </p>
-            </div>
-
-            <div className="space-y-2 text-xs bg-slate-950 p-3.5 rounded-xl border border-slate-800">
-              <div className="flex items-start gap-2">
-                <Clock className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                <span>
-                  <strong>{t.whenWord}:</strong> {localizedWhenText}
-                </span>
-              </div>
-              <div className="flex items-start gap-2">
-                <MapPin className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                <span>
-                  <strong>{t.originWord}:</strong> {trackedRide.pickup}
-                </span>
-              </div>
-              <div className="flex items-start gap-2">
-                <Navigation className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
-                <span>
-                  <strong>{t.dropoffWord}:</strong> {trackedRide.dropoff}
-                </span>
-              </div>
-            </div>
-
-            {hasAssignedDriver &&
-              (() => {
-                const assignedPhoto = trackedRide?.driver_photo || DRIVER_PROFILE?.photoUrl || '';
-                const assignedVehiclePhoto =
-                  trackedRide?.driver_vehicle_photo || DRIVER_PROFILE?.vehiclePhotoUrl || '';
-                const assignedName =
-                  trackedRide?.driver_name || DRIVER_PROFILE?.name || 'Conductor Transy';
-                const assignedVehicle =
-                  trackedRide?.driver_vehicle || DRIVER_PROFILE?.vehicle || 'Vehículo Transy';
-                const assignedPlate = trackedRide?.driver_plate || '';
-                const rawPhone = String(
-                  trackedRide?.driver_phone || DRIVER_PHONE || ''
-                ).replace(/\D/g, '');
-                const assignedPhone = rawPhone.length === 10 ? `1${rawPhone}` : rawPhone;
-
-                return (
-                  <div className="space-y-3 mt-3">
-                    <div className="flex items-center gap-3 bg-slate-900/95 border border-emerald-500/35 rounded-2xl p-3.5 shadow-lg">
-                      <button
-                        type="button"
-                        onClick={() => setExpandedDriverModal(true)}
-                        title={t.tapPhotoHint}
-                        className="relative group shrink-0 focus:outline-none"
-                      >
-                        {assignedPhoto ? (
-                          <img
-                            src={assignedPhoto}
-                            alt={assignedName}
-                            className="w-14 h-14 rounded-full object-cover border-2 border-emerald-400 ring-2 ring-emerald-500/25 group-hover:scale-105 transition"
-                          />
-                        ) : (
-                          <div className="w-14 h-14 rounded-full bg-emerald-500/20 border-2 border-emerald-400/50 flex items-center justify-center text-emerald-300 font-bold text-base group-hover:scale-105 transition">
-                            {driverInitials || assignedName.slice(0, 2).toUpperCase()}
-                          </div>
-                        )}
-                      </button>
-
-                      <div className="min-w-0 flex-1">
-                        <p className="text-[10px] uppercase tracking-wider text-emerald-400 font-bold">
-                          {t?.driverCardLabel || 'Conductor asignado'}
-                        </p>
-                        <p className="text-sm font-bold text-white truncate">{assignedName}</p>
-                        <p className="text-xs text-slate-300 truncate">
-                          {assignedVehicle}
-                          {assignedPlate ? ` • ` : ''}
-                          {assignedPlate && (
-                            <span className="font-bold text-amber-300 tracking-wide">
-                              {assignedPlate}
-                            </span>
-                          )}
-                        </p>
-                        <button
-                          type="button"
-                          onClick={() => setExpandedDriverModal(true)}
-                          className="text-[10px] text-emerald-400/90 hover:text-emerald-300 underline underline-offset-2 mt-0.5"
-                        >
-                          {t.tapPhotoHint}
-                        </button>
-                      </div>
-
-                      {assignedVehiclePhoto && (
-                        <button
-                          type="button"
-                          onClick={() => setExpandedDriverModal(true)}
-                          className="shrink-0 group focus:outline-none"
-                          title={t.vehiclePhotoAlt}
-                        >
-                          <img
-                            src={assignedVehiclePhoto}
-                            alt={t.vehiclePhotoAlt}
-                            className="w-20 h-14 rounded-xl object-cover border border-slate-700 group-hover:border-emerald-400 transition shadow-md"
-                          />
-                        </button>
-                      )}
-                    </div>
-
-                    {expandedDriverModal && (
-                      <div
-                        onClick={() => setExpandedDriverModal(false)}
-                        className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-4"
-                      >
-                        <div
-                          onClick={(e) => e.stopPropagation()}
-                          className="relative w-full max-w-xs bg-slate-900 border border-emerald-500/40 rounded-3xl p-6 shadow-2xl flex flex-col items-center text-center space-y-4"
-                        >
-                          <button
-                            type="button"
-                            onClick={() => setExpandedDriverModal(false)}
-                            aria-label={t.closePreview}
-                            className="absolute top-3.5 right-3.5 w-8 h-8 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center transition"
-                          >
-                            <X className="w-4 h-4" />
-                          </button>
-
-                          <span className="text-[10px] uppercase tracking-widest text-emerald-400 font-bold">
-                            {t.driverCardLabel}
-                          </span>
-
-                          <div className="relative p-1.5 rounded-full bg-gradient-to-tr from-emerald-500 via-teal-400 to-sky-400 shadow-xl shadow-emerald-500/20">
-                            {assignedPhoto ? (
-                              <img
-                                src={assignedPhoto}
-                                alt={assignedName}
-                                className="w-44 h-44 rounded-full object-cover border-4 border-slate-950"
-                              />
-                            ) : (
-                              <div className="w-44 h-44 rounded-full bg-slate-950 flex items-center justify-center text-emerald-300 font-black text-4xl">
-                                {driverInitials || assignedName.slice(0, 2).toUpperCase()}
-                              </div>
-                            )}
-                          </div>
-
-                          <div className="space-y-1">
-                            <h3 className="text-lg font-extrabold text-white">{assignedName}</h3>
-                            <p className="text-xs text-slate-300">{assignedVehicle}</p>
-                            {assignedPlate && (
-                              <div className="inline-block px-3 py-1 rounded-full bg-amber-400/15 border border-amber-400/40 text-amber-300 font-black text-xs tracking-widest">
-                                {assignedPlate}
-                              </div>
-                            )}
-                          </div>
-
-                          {assignedVehiclePhoto && (
-                            <div className="w-full pt-1">
-                              <img
-                                src={assignedVehiclePhoto}
-                                alt={t.vehiclePhotoAlt}
-                                className="w-full h-32 rounded-2xl object-cover border border-slate-700 shadow-lg"
-                              />
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                    )}
-
-                    <button
-                      type="button"
-                      onClick={() =>
-                        handleShareLiveTrip(trackedRide, {
-                          name: assignedName,
-                          vehicle: assignedVehicle,
-                          plate: assignedPlate
-                        })
-                      }
-                      className="w-full bg-slate-950 hover:bg-slate-800 text-sky-300 border border-sky-500/35 font-bold py-2.5 rounded-xl text-xs flex items-center justify-center gap-2 transition"
-                    >
-                      <Share2 className="w-4 h-4" />
-                      {t.shareTripBtn}
-                    </button>
-
-                    {assignedPhone && (
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                        <a
-                          href={`sms:${assignedPhone}&body=${encodeURIComponent(outboundMessage)}`}
-                          className="bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold py-3 rounded-xl text-xs flex items-center justify-center gap-2 transition"
-                        >
-                          <MessageSquare className="w-4 h-4" />
-                          {t?.smsBtn || 'SMS'}
-                        </a>
-                        <a
-                          href={`https://wa.me/${assignedPhone}?text=${encodeURIComponent(
-                            outboundMessage
-                          )}`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="bg-slate-800 hover:bg-slate-700 text-emerald-400 border border-emerald-500/30 font-bold py-3 rounded-xl text-xs flex items-center justify-center gap-2 transition"
-                        >
-                          <MessageCircle className="w-4 h-4" />
-                          {t?.whatsappBtn || 'WhatsApp'}
-                        </a>
-                      </div>
-                    )}
-                  </div>
-                );
-              })()}
-
-            {trackedRide.status === 'completed' && (
-              <div className="bg-slate-950 border border-emerald-500/30 rounded-2xl p-4 space-y-3">
-                {trackedRide.rating || ratingSubmittedRideId === trackedRide.id ? (
-                  <div className="text-center space-y-1.5 py-2">
-                    <p className="text-xs font-bold text-emerald-400">{t.ratingSavedBadge}</p>
-                    <div className="flex justify-center gap-1">
-                      {[1, 2, 3, 4, 5].map((star) => (
-                        <Star
-                          key={star}
-                          className={`w-5 h-5 ${
-                            star <= (trackedRide.rating || ratingStars)
-                              ? 'text-amber-400 fill-amber-400'
-                              : 'text-slate-700'
-                          }`}
-                        />
-                      ))}
-                    </div>
-                  </div>
-                ) : (
-                  <>
-                    <div className="text-center">
-                      <h3 className="text-sm font-bold text-white">{t.rateTitle}</h3>
-                      <p className="text-[11px] text-slate-400">{t.rateSubtitle}</p>
-                    </div>
-
-                    <div className="flex justify-center gap-2">
-                      {[1, 2, 3, 4, 5].map((star) => (
-                        <button
-                          key={star}
-                          type="button"
-                          onClick={() => setRatingStars(star)}
-                          className="p-1 transition hover:scale-110"
-                        >
-                          <Star
-                            className={`w-7 h-7 ${
-                              star <= ratingStars
-                                ? 'text-amber-400 fill-amber-400'
-                                : 'text-slate-600'
-                            }`}
-                          />
-                        </button>
-                      ))}
-                    </div>
-
-                    <div className="space-y-1.5">
-                      <label className="text-[11px] text-slate-400 block">
-                        {t.tipSectionLabel}
-                      </label>
-                      <div className="grid grid-cols-4 gap-1.5">
-                        {[0, 2, 5, 10].map((amt) => {
-                          const isSelected = customTipInput === '' && selectedTip === amt;
-                          return (
-                            <button
-                              key={amt}
-                              type="button"
-                              onClick={() => {
-                                setSelectedTip(amt);
-                                setCustomTipInput('');
-                              }}
-                              className={`py-2 rounded-lg text-xs font-bold border transition ${
-                                isSelected
-                                  ? 'bg-emerald-500 text-slate-950 border-emerald-400'
-                                  : 'bg-slate-900 border-slate-800 text-slate-300 hover:border-slate-700'
-                              }`}
-                            >
-                              {amt === 0 ? '$0' : `$${amt}`}
-                            </button>
-                          );
-                        })}
-                      </div>
-                      <input
-                        type="number"
-                        min="0"
-                        step="1"
-                        value={customTipInput}
-                        onChange={(e) => setCustomTipInput(e.target.value)}
-                        placeholder={t.customTipPlaceholder}
-                        className="w-full bg-slate-900 border border-slate-800 focus:border-emerald-500 rounded-xl px-3 py-2 text-xs text-white outline-none"
-                      />
-                    </div>
-
-                    <input
-                      type="text"
-                      value={ratingComment}
-                      onChange={(e) => setRatingComment(e.target.value)}
-                      placeholder={t.commentPlaceholder}
-                      className="w-full bg-slate-900 border border-slate-800 focus:border-emerald-500 rounded-xl px-3 py-2 text-xs text-white outline-none"
-                    />
-
-                    <button
-                      type="button"
-                      disabled={submittingRating}
-                      onClick={() => handleSubmitRatingAndTip(trackedRide)}
-                      className="w-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold py-2.5 rounded-xl text-xs transition"
-                    >
-                      {submittingRating ? t.savingRating : t.submitRatingBtn}
-                    </button>
-                  </>
-                )}
-              </div>
-            )}
-
-            {trackedRide.status === 'completed' || trackedRide.status === 'cancelled' ? (
-              <button
-                onClick={handleDismissTrackedRide}
-                className="w-full bg-slate-800 hover:bg-slate-700 text-white font-semibold py-2.5 rounded-xl text-xs"
-              >
-                {t.bookAnother}
-              </button>
-            ) : (
-              <button
-                onClick={() => handleCancelRide(trackedRide)}
-                className="w-full bg-transparent hover:bg-red-950/40 text-slate-400 hover:text-red-300 font-medium py-2 rounded-xl text-xs"
-              >
-                {t.cancelRide}
-              </button>
-            )}
-          </div>
-        ) : (
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3 shadow-xl">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-bold tracking-widest text-emerald-400 uppercase">
-                {t.expressHeader}
-              </span>
-              {hasCalculatedQuote ? (
-                <span className="text-xs text-slate-300 font-semibold">
-                  {routeStats.miles} mi • {routeStats.minutes} min
-                </span>
-              ) : (
-                <span className="text-[11px] text-slate-400">
-                  {calculatingQuote ? t.calculatingRoute : ''}
-                </span>
-              )}
-            </div>
-
-            <div className="grid grid-cols-2 gap-2 bg-slate-950 p-1 rounded-xl border border-slate-800">
-              <button
-                type="button"
-                onClick={() => setIsScheduled(false)}
-                className={`py-2 rounded-lg text-xs font-semibold transition flex items-center justify-center gap-1.5 ${
-                  !isScheduled
-                    ? 'bg-emerald-500 text-slate-950 font-bold'
-                    : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                <Clock className="w-3.5 h-3.5" />
-                {t.nowOption}
-              </button>
-              <button
-                type="button"
-                onClick={() => setIsScheduled(true)}
-                className={`py-2 rounded-lg text-xs font-semibold transition flex items-center justify-center gap-1.5 ${
-                  isScheduled
-                    ? 'bg-emerald-500 text-slate-950 font-bold'
-                    : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                <Calendar className="w-3.5 h-3.5" />
-                {t.scheduleOption}
-              </button>
-            </div>
-
-            {isScheduled && (
-              <div className="grid grid-cols-2 gap-2.5 bg-slate-950/70 border border-emerald-500/30 p-3 rounded-xl">
-                <div>
-                  <label className="text-[11px] text-slate-400 mb-1 block">{t.dateLabel}</label>
-                  <input
-                    type="date"
-                    value={scheduledDate}
-                    onChange={(e) => setScheduledDate(e.target.value)}
-                    className="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-2 text-base text-white focus:border-emerald-500 focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="text-[11px] text-slate-400 mb-1 block">{t.timeLabel}</label>
-                  <input
-                    type="time"
-                    value={scheduledTime}
-                    onChange={(e) => setScheduledTime(e.target.value)}
-                    className="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-2 text-base text-white focus:border-emerald-500 focus:outline-none"
-                  />
-                </div>
-              </div>
-            )}
-
-            <div>
-              <label className="text-xs text-slate-400 mb-1 block">{t.yourName}</label>
-              <div className="flex items-center bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 focus-within:border-emerald-500">
-                <User className="w-4 h-4 text-slate-400 mr-2 shrink-0" />
-                <input
-                  type="text"
-                  value={passengerName}
-                  onChange={(e) => setPassengerName(e.target.value)}
-                  placeholder={t.namePlaceholder}
-                  className="bg-transparent w-full text-base text-white focus:outline-none"
-                />
-              </div>
-            </div>
-
-            <div className="relative">
-              <label className="text-xs text-slate-400 mb-1 block">{t.pickupLabel}</label>
-              <div className="flex items-center bg-slate-950 border border-slate-700 rounded-xl px-3 py-2.5 focus-within:border-emerald-500">
-                <MapPin className="w-4 h-4 text-emerald-400 mr-2 shrink-0" />
-                <input
-                  type="text"
-                  value={pickupText}
-                  onChange={(e) => searchAddress(e.target.value, 'pickup')}
-                  onBlur={() => {
-                    setTimeout(() => {
-                      setPickupSuggestions([]);
-                      geocodeExactText(pickupText, 'pickup');
-                    }, 180);
-                  }}
-                  placeholder={t.pickupPlaceholder}
-                  className="bg-transparent w-full text-base text-white focus:outline-none"
-                />
-                {pickupText && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPickupText('');
-                      setHasPickupSelected(false);
-                      setPickupSuggestions([]);
-                    }}
-                    className="text-slate-400 hover:text-white ml-1"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                )}
-              </div>
-              {searchingField === 'pickup' && (
-                <div className="text-[11px] text-slate-400 mt-1 px-1">{t.searchingAddr}</div>
-              )}
-              {pickupSuggestions.length > 0 && (
-                <div className="absolute left-0 right-0 mt-1 bg-slate-900 border border-slate-700 rounded-xl shadow-2xl z-40 overflow-hidden max-h-60 overflow-y-auto">
-                  {pickupSuggestions.map((item, idx) => (
-                    <button
-                      key={idx}
-                      type="button"
-                      onMouseDown={(e) => e.preventDefault()}
-                      onClick={() => {
-                        setPickupText(item.label);
-                        setPickupCoords({ lat: item.lat, lng: item.lng });
-                        setHasPickupSelected(true);
-                        setPickupSuggestions([]);
-                      }}
-                      className="w-full text-left px-3 py-2.5 hover:bg-slate-800 border-b border-slate-800/70 last:border-0 flex items-start gap-2.5"
-                    >
-                      <MapPin className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                      <div className="min-w-0">
-                        <div className="text-xs font-semibold text-white truncate">
-                          {item.title}
-                        </div>
-                        {item.subtitle && (
-                          <div className="text-[11px] text-slate-400 truncate">
-                            {item.subtitle}
-                          </div>
-                        )}
-                      </div>
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            <div className="relative">
-              <label className="text-xs text-slate-400 mb-1 block">{t.dropoffLabel}</label>
-              <div className="flex items-center bg-slate-950 border border-slate-700 rounded-xl px-3 py-2.5 focus-within:border-emerald-500">
-                <Navigation className="w-4 h-4 text-amber-400 mr-2 shrink-0" />
-                <input
-                  type="text"
-                  value={dropoffText}
-                  onChange={(e) => searchAddress(e.target.value, 'dropoff')}
-                  onBlur={() => {
-                    setTimeout(() => {
-                      setDropoffSuggestions([]);
-                      geocodeExactText(dropoffText, 'dropoff');
-                    }, 180);
-                  }}
-                  placeholder={t.dropoffPlaceholder}
-                  className="bg-transparent w-full text-base text-white focus:outline-none"
-                />
-                {dropoffText && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setDropoffText('');
-                      setHasDropoffSelected(false);
-                      setDropoffSuggestions([]);
-                    }}
-                    className="text-slate-400 hover:text-white ml-1"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                )}
-              </div>
-              {searchingField === 'dropoff' && (
-                <div className="text-[11px] text-slate-400 mt-1 px-1">{t.searchingAddr}</div>
-              )}
-              {dropoffSuggestions.length > 0 && (
-                <div className="absolute left-0 right-0 mt-1 bg-slate-900 border border-slate-700 rounded-xl shadow-2xl z-40 overflow-hidden max-h-60 overflow-y-auto">
-                  {dropoffSuggestions.map((item, idx) => (
-                    <button
-                      key={idx}
-                      type="button"
-                      onMouseDown={(e) => e.preventDefault()}
-                      onClick={() => {
-                        setDropoffText(item.label);
-                        setDropoffCoords({ lat: item.lat, lng: item.lng });
-                        setHasDropoffSelected(true);
-                        setDropoffSuggestions([]);
-                      }}
-                      className="w-full text-left px-3 py-2.5 hover:bg-slate-800 border-b border-slate-800/70 last:border-0 flex items-start gap-2.5"
-                    >
-                      <Navigation className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
-                      <div className="min-w-0">
-                        <div className="text-xs font-semibold text-white truncate">
-                          {item.title}
-                        </div>
-                        {item.subtitle && (
-                          <div className="text-[11px] text-slate-400 truncate">
-                            {item.subtitle}
-                          </div>
-                        )}
-                      </div>
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            {!hasCalculatedQuote && (
-              <p className="text-xs text-slate-400 bg-slate-950/70 border border-slate-800 rounded-xl px-3 py-2.5">
-                {calculatingQuote ? t.calculatingRoute : t.quotePendingHint}
-              </p>
-            )}
-
-            <div className="space-y-2 pt-1">
-              {t.tiers.map((tier) => {
-                const active = selectedTier === tier.id;
-                const tierPrice = calculatePrice(tier);
-                return (
-                  <button
-                    key={tier.id}
-                    type="button"
-                    onClick={() => setSelectedTier(tier.id)}
-                    className={`w-full flex items-center justify-between p-3 rounded-xl border transition text-left ${
-                      active
-                        ? 'bg-emerald-950/40 border-emerald-500'
-                        : 'bg-slate-950/70 border-slate-800 hover:border-slate-700'
-                    }`}
-                  >
-                    <div className="flex items-center gap-3">
-                      <div
-                        className={`p-2 rounded-lg ${
-                          active
-                            ? 'bg-emerald-500/20 text-emerald-400'
-                            : 'bg-slate-800 text-slate-400'
-                        }`}
-                      >
-                        <Car className="w-5 h-5" />
-                      </div>
-                      <div>
-                        <div className="font-bold text-sm">{tier.name}</div>
-                        <div className="text-xs text-slate-400">{tier.desc}</div>
-                      </div>
-                    </div>
-                    {tierPrice && (
-                      <div className="text-right">
-                        <div className="font-bold text-base text-white">$ {tierPrice}</div>
-                        <div className="text-[11px] text-emerald-400">
-                          {isScheduled ? t.scheduledBadge : tier.eta}
-                        </div>
-                      </div>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="space-y-1.5 pt-1">
-              <label className="text-xs text-slate-400 block">{t.paymentMethodLabel}</label>
-              <div className="grid grid-cols-2 gap-2 bg-slate-950 p-1 rounded-xl border border-slate-800">
-                <button
-                  type="button"
-                  onClick={() => setPaymentMode('online')}
-                  className={`py-2.5 px-2 rounded-lg text-xs font-semibold transition flex items-center justify-center gap-1.5 ${
-                    paymentMode === 'online'
-                      ? 'bg-emerald-500 text-slate-950 font-bold'
-                      : 'text-slate-400 hover:text-white'
-                  }`}
-                >
-                  <CreditCard className="w-3.5 h-3.5 shrink-0" />
-                  <span>{t.payOnlineOption}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPaymentMode('cash')}
-                  className={`py-2.5 px-2 rounded-lg text-xs font-semibold transition flex items-center justify-center gap-1.5 ${
-                    paymentMode === 'cash'
-                      ? 'bg-emerald-500 text-slate-950 font-bold'
-                      : 'text-slate-400 hover:text-white'
-                  }`}
-                >
-                  <Banknote className="w-3.5 h-3.5 shrink-0" />
-                  <span>{t.payDriverOption}</span>
-                </button>
-              </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={handleRequestRide}
-              disabled={loading || verifyingPayment || !hasCalculatedQuote}
-              className="w-full bg-emerald-500 hover:bg-emerald-400 disabled:opacity-45 disabled:cursor-not-allowed text-slate-950 font-bold py-3.5 rounded-xl transition shadow-lg shadow-emerald-500/20 text-sm"
-            >
-              {loading
-                ? paymentMode === 'online'
-                  ? t.redirectingPayment
-                  : t.requesting
-                : !hasCalculatedQuote
-                ? t.completeFieldsBtn
-                : paymentMode === 'online'
-                ? `${t.payAndConfirmBtn} ${selectedTier}`
-                : `${t.confirmBtn} ${selectedTier}`}
-            </button>
-          </div>
-        )}
-      </main>
     </div>
   );
 }
