@@ -546,7 +546,9 @@ export default function App() {
   const mapInstanceRef = useRef(null);
   const driverMarkerRef = useRef(null);
   const routeLayerRef = useRef(null);
-  const lastRouteKeyRef = useRef('');
+  const lastDrawnGeomKeyRef = useRef('');
+  const lastFittedStageKeyRef = useRef('');
+  const lastBoundsRef = useRef(null);
   const knownPendingIdsRef = useRef(new Set());
   const autoArrivedRideIdRef = useRef('');
 
@@ -1167,16 +1169,27 @@ export default function App() {
   };
 
   const handleRecenterMap = () => {
-    if (!mapInstanceRef.current || !driverCoords) return;
-    mapInstanceRef.current.flyTo(driverCoords, 15, {
-      animate: true,
-      duration: 0.8
-    });
+    if (!mapInstanceRef.current) return;
+    if (lastBoundsRef.current) {
+      mapInstanceRef.current.fitBounds(lastBoundsRef.current, {
+        paddingTopLeft: [36, 120],
+        paddingBottomRight: [36, 250],
+        maxZoom: 15,
+        animate: true
+      });
+    } else if (Array.isArray(driverCoords) && driverCoords.length === 2) {
+      mapInstanceRef.current.flyTo(driverCoords, 15, {
+        animate: true,
+        duration: 0.75
+      });
+    }
   };
 
   const resetDriverTripMap = () => {
     autoArrivedRideIdRef.current = '';
-    lastRouteKeyRef.current = '';
+    lastDrawnGeomKeyRef.current = '';
+    lastFittedStageKeyRef.current = '';
+    lastBoundsRef.current = null;
     setTripMetrics({ pickupLeg: null, tripLeg: null });
     if (routeLayerRef.current) {
       routeLayerRef.current.clearLayers();
@@ -1350,18 +1363,19 @@ export default function App() {
     const isTripStarted = targetRideStatus === 'in_progress';
     const driverBucket = `${driverCoords[0].toFixed(3)},${driverCoords[1].toFixed(3)}`;
 
-    const routeKey =
+    const geomKey =
       targetRideId !== 'none'
         ? `${targetRideId}-${targetRideStatus}-${targetPickupCoords?.join(',')}-${targetDropoffCoords?.join(',')}-${isTripStarted ? 'trip' : driverBucket}`
         : 'none';
 
-    if (lastRouteKeyRef.current === routeKey) return;
-    lastRouteKeyRef.current = routeKey;
+    if (lastDrawnGeomKeyRef.current === geomKey) return;
+    lastDrawnGeomKeyRef.current = geomKey;
 
     if (targetRideId === 'none' || (!targetPickupCoords && !targetDropoffCoords)) {
       routeLayerRef.current.clearLayers();
+      lastBoundsRef.current = null;
+      lastFittedStageKeyRef.current = '';
       setTripMetrics({ pickupLeg: null, tripLeg: null });
-      mapInstanceRef.current.setView(driverCoords, 14);
       return;
     }
 
@@ -1500,10 +1514,17 @@ export default function App() {
       }
 
       if (boundsPoints.length > 1) {
-        mapInstanceRef.current.fitBounds(L.latLngBounds(boundsPoints), {
-          paddingTopLeft: [36, 90],
-          paddingBottomRight: [36, 280],
-        });
+        const bounds = L.latLngBounds(boundsPoints);
+        lastBoundsRef.current = bounds;
+        const stageKey = `${targetRideId}-${targetRideStatus}`;
+        if (lastFittedStageKeyRef.current !== stageKey) {
+          lastFittedStageKeyRef.current = stageKey;
+          mapInstanceRef.current.fitBounds(bounds, {
+            paddingTopLeft: [36, 120],
+            paddingBottomRight: [36, 250],
+            maxZoom: 15
+          });
+        }
       }
     };
 
@@ -1555,7 +1576,8 @@ export default function App() {
     }
 
     if (status === 'in_progress') {
-      lastRouteKeyRef.current = '';
+      lastDrawnGeomKeyRef.current = '';
+      lastFittedStageKeyRef.current = '';
     }
 
     const payload = { status };
@@ -2090,7 +2112,7 @@ export default function App() {
       {/* Banner de dirección superior cuando hay viaje activo */}
       {activeRide && (
         <div className="fixed top-[72px] inset-x-0 z-20 px-4 pointer-events-none">
-          <div className="max-w-lg mx-auto bg-[#0284C7]/95 backdrop-blur-md border border-[#7DD3FC]/50 rounded-2xl px-4 py-3 flex items-center gap-3 shadow-2xl pointer-events-auto">
+          <div className="max-w-lg mx-auto bg-[#0284C7]/95 backdrop-blur-md border border-[#7DD3FC]/50 rounded-2xl px-4 py-2.5 flex items-center gap-3 shadow-2xl pointer-events-auto">
             <div className="w-8 h-8 rounded-full bg-white/15 flex items-center justify-center shrink-0">
               {isEnRouteToPickup ? (
                 <MapPin className="w-4 h-4 text-white" />
@@ -2118,7 +2140,7 @@ export default function App() {
       )}
 
       {/* Botones flotantes laterales sobre el mapa */}
-      <div className="fixed right-4 top-[148px] z-20 flex flex-col gap-2.5">
+      <div className="fixed right-4 top-[148px] z-20 flex flex-col gap-2">
         <button
           type="button"
           onClick={handleRecenterMap}
@@ -2138,17 +2160,17 @@ export default function App() {
         </button>
       </div>
 
-      {/* Bottom Sheet principal */}
+      {/* Bottom Sheet cómodo para dar mayor visibilidad al mapa */}
       <div className="fixed bottom-0 inset-x-0 z-20 flex flex-col items-center px-0 sm:px-4 pb-0">
-        <div className="w-full max-w-lg bg-[#0E1626]/95 backdrop-blur-xl border-t sm:border border-[#1F2D42] rounded-t-3xl shadow-[0_-12px_40px_rgba(0,0,0,0.85)] max-h-[62dvh] flex flex-col overflow-hidden">
+        <div className="w-full max-w-lg bg-[#0E1626]/95 backdrop-blur-xl border-t sm:border border-[#1F2D42] rounded-t-3xl shadow-[0_-12px_40px_rgba(0,0,0,0.85)] max-h-[48dvh] flex flex-col overflow-hidden">
           {/* Tirador visual estilo Lyft */}
-          <div className="flex justify-center pt-2.5 pb-1 shrink-0">
+          <div className="flex justify-center pt-2 pb-1 shrink-0">
             <div className="w-10 h-1 rounded-full bg-slate-600" />
           </div>
 
-          <div className="overflow-y-auto px-4 pt-1 pb-6 space-y-3">
+          <div className="overflow-y-auto px-4 pt-1 pb-5 space-y-2.5">
             {pushNotice && (
-              <div className="bg-amber-950/70 border border-amber-500/40 text-amber-200 text-xs p-3 rounded-2xl flex items-center justify-between gap-2">
+              <div className="bg-amber-950/70 border border-amber-500/40 text-amber-200 text-xs p-2.5 rounded-2xl flex items-center justify-between gap-2">
                 <span>{pushNotice}</span>
                 <button
                   type="button"
@@ -2161,17 +2183,17 @@ export default function App() {
             )}
 
             {dbError && (
-              <div className="bg-rose-950/60 border border-rose-500/40 text-rose-300 text-xs p-3 rounded-2xl flex items-center gap-2">
+              <div className="bg-rose-950/60 border border-rose-500/40 text-rose-300 text-xs p-2.5 rounded-2xl flex items-center gap-2">
                 <AlertCircle className="w-4 h-4 shrink-0" />
                 <span>{dbError}</span>
               </div>
             )}
 
             {activeRide ? (
-              <div className="space-y-3">
+              <div className="space-y-2.5">
                 {/* Cronómetro de espera cuando llegó al punto */}
                 {activeRide.status === 'arrived' && (
-                  <div className="text-center space-y-1.5">
+                  <div className="text-center space-y-1">
                     <div
                       className={`text-sm font-black tabular-nums ${
                         isWaitExpired ? 'text-rose-400' : 'text-white'
@@ -2198,19 +2220,19 @@ export default function App() {
                 )}
 
                 {activeRide.status === 'accepted' && (
-                  <div className="bg-sky-950/40 border border-[#38BDF8]/30 rounded-xl px-3 py-2 text-sky-200 text-[11px] font-medium">
+                  <div className="bg-sky-950/40 border border-[#38BDF8]/30 rounded-xl px-3 py-1.5 text-sky-200 text-[11px] font-medium">
                     {t.autoArriveHint}
                   </div>
                 )}
 
                 {/* Fila del pasajero estilo Lyft */}
-                <div className="flex items-center justify-between gap-3 bg-[#070A0F] border border-[#1F2D42] rounded-2xl p-3">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-11 h-11 rounded-full bg-[#0E1626] border border-[#38BDF8]/40 flex items-center justify-center text-[#38BDF8] shrink-0">
-                      <User className="w-5 h-5" />
+                <div className="flex items-center justify-between gap-3 bg-[#070A0F] border border-[#1F2D42] rounded-2xl p-2.5">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="w-10 h-10 rounded-full bg-[#0E1626] border border-[#38BDF8]/40 flex items-center justify-center text-[#38BDF8] shrink-0">
+                      <User className="w-4 h-4" />
                     </div>
                     <div className="min-w-0">
-                      <h2 className="text-base font-extrabold text-white truncate">
+                      <h2 className="text-sm font-extrabold text-white truncate">
                         {activeRide.passenger_name || activeRide.customer_name || t.defaultPassenger}
                       </h2>
                       <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
@@ -2239,7 +2261,7 @@ export default function App() {
                     href={buildNavUrl(navCoords, navAddress, 'google')}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="bg-[#070A0F] hover:bg-[#1F2D42] border border-[#1F2D42] text-white text-xs font-bold py-2.5 rounded-xl flex items-center justify-center gap-1 transition"
+                    className="bg-[#070A0F] hover:bg-[#1F2D42] border border-[#1F2D42] text-white text-xs font-bold py-2 rounded-xl flex items-center justify-center gap-1 transition"
                   >
                     <ExternalLink className="w-3.5 h-3.5 text-[#38BDF8]" />
                     Google
@@ -2248,7 +2270,7 @@ export default function App() {
                     href={buildNavUrl(navCoords, navAddress, 'apple')}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="bg-[#070A0F] hover:bg-[#1F2D42] border border-[#1F2D42] text-white text-xs font-bold py-2.5 rounded-xl flex items-center justify-center gap-1 transition"
+                    className="bg-[#070A0F] hover:bg-[#1F2D42] border border-[#1F2D42] text-white text-xs font-bold py-2 rounded-xl flex items-center justify-center gap-1 transition"
                   >
                     <ExternalLink className="w-3.5 h-3.5 text-[#38BDF8]" />
                     Apple
@@ -2257,7 +2279,7 @@ export default function App() {
                     href={buildNavUrl(navCoords, navAddress, 'waze')}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="bg-[#070A0F] hover:bg-[#1F2D42] border border-[#1F2D42] text-white text-xs font-bold py-2.5 rounded-xl flex items-center justify-center gap-1 transition"
+                    className="bg-[#070A0F] hover:bg-[#1F2D42] border border-[#1F2D42] text-white text-xs font-bold py-2 rounded-xl flex items-center justify-center gap-1 transition"
                   >
                     <ExternalLink className="w-3.5 h-3.5 text-[#38BDF8]" />
                     Waze
@@ -2265,12 +2287,12 @@ export default function App() {
                 </div>
 
                 {/* Botón principal en píldora azul claro */}
-                <div className="grid grid-cols-1 gap-2">
+                <div className="grid grid-cols-1 gap-1.5">
                   {activeRide.status === 'accepted' && (
                     <button
                       type="button"
                       onClick={() => updateStatus(activeRide, 'arrived')}
-                      className="w-full bg-[#38BDF8] hover:bg-[#7DD3FC] text-[#070A0F] font-extrabold py-3.5 rounded-full flex items-center justify-center gap-2 transition text-sm shadow-lg shadow-sky-950/60"
+                      className="w-full bg-[#38BDF8] hover:bg-[#7DD3FC] text-[#070A0F] font-extrabold py-3 rounded-full flex items-center justify-center gap-2 transition text-sm shadow-lg shadow-sky-950/60"
                     >
                       <MapPin className="w-4 h-4" />
                       {t.goToPassengerBtn}
@@ -2281,7 +2303,7 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => updateStatus(activeRide, 'in_progress')}
-                      className="w-full bg-[#38BDF8] hover:bg-[#7DD3FC] text-[#070A0F] font-extrabold py-3.5 rounded-full flex items-center justify-center gap-2 transition text-sm shadow-lg shadow-sky-950/60"
+                      className="w-full bg-[#38BDF8] hover:bg-[#7DD3FC] text-[#070A0F] font-extrabold py-3 rounded-full flex items-center justify-center gap-2 transition text-sm shadow-lg shadow-sky-950/60"
                     >
                       <Play className="w-4 h-4" />
                       {t.startTripBtn}
@@ -2292,7 +2314,7 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => updateStatus(activeRide, 'completed')}
-                      className="w-full bg-[#38BDF8] hover:bg-[#7DD3FC] text-[#070A0F] font-extrabold py-3.5 rounded-full flex items-center justify-center gap-2 transition text-sm shadow-lg shadow-sky-950/60"
+                      className="w-full bg-[#38BDF8] hover:bg-[#7DD3FC] text-[#070A0F] font-extrabold py-3 rounded-full flex items-center justify-center gap-2 transition text-sm shadow-lg shadow-sky-950/60"
                     >
                       <Flag className="w-4 h-4" />
                       {t.completeTripBtn}
@@ -2303,7 +2325,7 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => handleNoShowCancel(activeRide)}
-                      className="w-full bg-rose-600 hover:bg-rose-500 text-white font-bold py-3 rounded-full flex items-center justify-center gap-2 transition text-xs"
+                      className="w-full bg-rose-600 hover:bg-rose-500 text-white font-bold py-2.5 rounded-full flex items-center justify-center gap-2 transition text-xs"
                     >
                       <XCircle className="w-4 h-4" />
                       {t.cancelNoShowBtn(calcNoShowFee(activeRide).toFixed(2))}
@@ -2312,7 +2334,7 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => updateStatus(activeRide, 'cancelled')}
-                      className="w-full bg-transparent hover:bg-rose-950/40 text-slate-400 hover:text-rose-300 font-semibold py-2 rounded-full flex items-center justify-center gap-1.5 transition text-xs"
+                      className="w-full bg-transparent hover:bg-rose-950/40 text-slate-400 hover:text-rose-300 font-semibold py-1.5 rounded-full flex items-center justify-center gap-1.5 transition text-xs"
                     >
                       <XCircle className="w-3.5 h-3.5" />
                       {t.cancelRideBtn}
@@ -2321,7 +2343,7 @@ export default function App() {
                 </div>
               </div>
             ) : availableRides.length > 0 ? (
-              <div className="space-y-3">
+              <div className="space-y-2.5">
                 <div className="flex items-center justify-between text-xs px-1">
                   <span className="font-bold text-[#7DD3FC] uppercase tracking-wider">
                     {t.availableRidesHeader(availableRides.length)}
@@ -2352,7 +2374,7 @@ export default function App() {
                   return (
                     <div
                       key={ride.id}
-                      className="bg-[#070A0F] border border-[#1F2D42] rounded-2xl p-4 space-y-3"
+                      className="bg-[#070A0F] border border-[#1F2D42] rounded-2xl p-3 space-y-2.5"
                     >
                       <div className="flex items-start justify-between gap-3">
                         <div>
@@ -2362,7 +2384,7 @@ export default function App() {
                             </span>
                             {renderPaymentBadge(ride)}
                           </div>
-                          <h3 className="text-base font-bold text-white mt-1">
+                          <h3 className="text-sm font-bold text-white mt-0.5">
                             {ride.passenger_name || ride.customer_name || t.defaultPassenger}
                           </h3>
                         </div>
@@ -2370,20 +2392,20 @@ export default function App() {
                           <span className="text-[10px] uppercase tracking-wider text-sky-300 font-bold block">
                             {t.yourEarnings}
                           </span>
-                          <p className="text-xl font-black text-[#38BDF8]">
+                          <p className="text-lg font-black text-[#38BDF8]">
                             ${calcDriverEarnings(ride).toFixed(2)}
                           </p>
                         </div>
                       </div>
 
                       <div className="grid grid-cols-2 gap-2 text-xs">
-                        <div className="bg-[#0E1626] border border-[#1F2D42] rounded-xl px-3 py-2">
+                        <div className="bg-[#0E1626] border border-[#1F2D42] rounded-xl px-2.5 py-1.5">
                           <span className="text-[10px] uppercase tracking-wider text-[#7DD3FC] font-bold block">
                             {t.toPickupShort}
                           </span>
                           <p className="font-bold text-white mt-0.5">{pickupInfoText}</p>
                         </div>
-                        <div className="bg-[#0E1626] border border-[#1F2D42] rounded-xl px-3 py-2">
+                        <div className="bg-[#0E1626] border border-[#1F2D42] rounded-xl px-2.5 py-1.5">
                           <span className="text-[10px] uppercase tracking-wider text-[#38BDF8] font-bold block">
                             {t.totalTripShort}
                           </span>
@@ -2392,27 +2414,27 @@ export default function App() {
                       </div>
 
                       {combinedText && (
-                        <div className="text-[11px] text-slate-400 bg-[#0E1626]/70 px-3 py-1.5 rounded-lg border border-[#1F2D42] flex items-center justify-between">
+                        <div className="text-[11px] text-slate-400 bg-[#0E1626]/70 px-2.5 py-1 rounded-lg border border-[#1F2D42] flex items-center justify-between">
                           <span className="font-semibold text-slate-300">{t.totalCombinedShort}</span>
                           <span className="font-bold text-[#7DD3FC]">{combinedText}</span>
                         </div>
                       )}
 
-                      <div className="space-y-1.5 text-xs text-slate-300">
+                      <div className="space-y-1 text-xs text-slate-300">
                         <p className="flex items-start gap-2">
-                          <MapPin className="w-4 h-4 text-[#38BDF8] shrink-0 mt-0.5" />
-                          <span>{getPickupText(ride)}</span>
+                          <MapPin className="w-3.5 h-3.5 text-[#38BDF8] shrink-0 mt-0.5" />
+                          <span className="truncate">{getPickupText(ride)}</span>
                         </p>
                         <p className="flex items-start gap-2">
-                          <Navigation className="w-4 h-4 text-[#7DD3FC] shrink-0 mt-0.5" />
-                          <span>{getDropoffText(ride)}</span>
+                          <Navigation className="w-3.5 h-3.5 text-[#7DD3FC] shrink-0 mt-0.5" />
+                          <span className="truncate">{getDropoffText(ride)}</span>
                         </p>
                       </div>
 
                       <button
                         type="button"
                         onClick={() => updateStatus(ride, 'accepted')}
-                        className="w-full bg-[#38BDF8] hover:bg-[#7DD3FC] text-[#070A0F] font-extrabold py-3.5 rounded-full flex items-center justify-center gap-2 transition text-sm shadow-lg shadow-sky-950/60"
+                        className="w-full bg-[#38BDF8] hover:bg-[#7DD3FC] text-[#070A0F] font-extrabold py-3 rounded-full flex items-center justify-center gap-2 transition text-sm shadow-lg shadow-sky-950/60"
                       >
                         <CheckCircle2 className="w-4 h-4" />
                         {t.acceptRideBtn}
@@ -2423,10 +2445,10 @@ export default function App() {
               </div>
             ) : (
               /* Estado en reposo: "Estás en línea" o "No estás en línea" estilo Lyft Driver */
-              <div className="space-y-4 py-1">
+              <div className="space-y-3 py-0.5">
                 <div className="flex items-start justify-between gap-3">
                   <div>
-                    <h2 className="text-xl font-extrabold text-white tracking-tight">
+                    <h2 className="text-lg font-extrabold text-white tracking-tight">
                       {isOnline ? t.onlineHeadline : t.offlineHeadline}
                     </h2>
                     <p className="text-xs text-slate-400 mt-0.5">
@@ -2451,7 +2473,7 @@ export default function App() {
                   </div>
                 )}
 
-                <div className="flex items-center justify-between bg-[#070A0F] border border-[#1F2D42] rounded-2xl px-3.5 py-2.5 text-xs">
+                <div className="flex items-center justify-between bg-[#070A0F] border border-[#1F2D42] rounded-2xl px-3 py-2 text-xs">
                   <div className="min-w-0">
                     <p className="font-bold text-white truncate">
                       {driverProfile?.vehicle || t.defaultVehicle} ({driverProfile?.plate || 'CT'})
@@ -2471,7 +2493,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={toggleOnline}
-                  className={`w-full font-extrabold py-3.5 rounded-full flex items-center justify-center gap-2 transition text-sm shadow-xl ${
+                  className={`w-full font-extrabold py-3 rounded-full flex items-center justify-center gap-2 transition text-sm shadow-xl ${
                     isOnline
                       ? 'bg-[#070A0F] hover:bg-rose-950/60 text-slate-200 border border-[#1F2D42]'
                       : 'bg-[#38BDF8] hover:bg-[#7DD3FC] text-[#070A0F] shadow-sky-950/70'
