@@ -2346,7 +2346,7 @@ export default function App() {
                               <img
                                 src={assignedPhoto}
                                 alt={assignedName}
-                                className="w-11 h-11 rounded-full object-cover border-2 border-[#3B82F6] group-hover:scale-105 transition shrink-0"
+                                className="w-11 h-11 rounded-full object-cover object-top border-2 border-[#3B82F6] group-hover:scale-105 transition shrink-0"
                               />
                             ) : (
                               <div className="w-11 h-11 rounded-full bg-blue-950 border border-[#3B82F6]/60 flex items-center justify-center text-blue-300 font-bold text-xs shrink-0">
@@ -2427,63 +2427,6 @@ export default function App() {
                             <span className="truncate">{assignedPhone ? 'Share' : t.shareTripBtn}</span>
                           </button>
                         </div>
-
-                        {expandedDriverModal && (
-                          <div
-                            onClick={() => setExpandedDriverModal(false)}
-                            className="fixed inset-0 z-50 bg-[#05070B]/90 backdrop-blur-md flex items-center justify-center p-4"
-                          >
-                            <div
-                              onClick={(e) => e.stopPropagation()}
-                              className="relative w-full max-w-xs bg-[#0B1220] border border-[#3B82F6]/40 rounded-3xl p-6 shadow-2xl flex flex-col items-center text-center space-y-4"
-                            >
-                              <button
-                                type="button"
-                                onClick={() => setExpandedDriverModal(false)}
-                                aria-label={t.closePreview}
-                                className="absolute top-3.5 right-3.5 w-8 h-8 rounded-full bg-[#05070B] hover:bg-[#1E293B] text-slate-300 flex items-center justify-center transition"
-                              >
-                                <X className="w-4 h-4" />
-                              </button>
-
-                              <span className="text-[10px] uppercase tracking-widest text-[#60A5FA] font-bold">
-                                {t.driverCardLabel}
-                              </span>
-
-                              <div className="p-1.5 rounded-full bg-gradient-to-tr from-[#1D4ED8] to-[#60A5FA] shadow-xl">
-                                {assignedPhoto ? (
-                                  <img
-                                    src={assignedPhoto}
-                                    alt={assignedName}
-                                    className="w-36 h-36 rounded-full object-cover border-4 border-[#05070B]"
-                                  />
-                                ) : (
-                                  <div className="w-36 h-36 rounded-full bg-[#05070B] flex items-center justify-center text-blue-300 font-black text-4xl">
-                                    {driverInitials || assignedName.slice(0, 2).toUpperCase()}
-                                  </div>
-                                )}
-                              </div>
-
-                              <div className="space-y-1">
-                                <h3 className="text-lg font-extrabold text-white">{assignedName}</h3>
-                                <p className="text-xs text-slate-300">{assignedVehicle}</p>
-                                {assignedPlate && (
-                                  <div className="inline-block px-3 py-1 rounded-full bg-blue-950 border border-[#3B82F6]/50 text-blue-200 font-black text-xs tracking-widest">
-                                    {assignedPlate}
-                                  </div>
-                                )}
-                              </div>
-
-                              {assignedVehiclePhoto && (
-                                <img
-                                  src={assignedVehiclePhoto}
-                                  alt={t.vehiclePhotoAlt}
-                                  className="w-full h-32 rounded-2xl object-cover border border-[#1E293B]"
-                                />
-                              )}
-                            </div>
-                          </div>
-                        )}
                       </div>
                     );
                   })()}
@@ -2975,6 +2918,77 @@ export default function App() {
           </button>
         </div>
       </nav>
+
+      {/* Modal ampliado del conductor (fuera del bottom sheet para evitar recortes) */}
+      {expandedDriverModal && hasAssignedDriver && (() => {
+        const assignedPhoto = trackedRide?.driver_photo || DRIVER_PROFILE?.photoUrl || '';
+        const assignedVehiclePhoto =
+          trackedRide?.driver_vehicle_photo || DRIVER_PROFILE?.vehiclePhotoUrl || '';
+        const assignedName =
+          trackedRide?.driver_name || DRIVER_PROFILE?.name || 'Conductor Transy';
+        const assignedVehicle =
+          trackedRide?.driver_vehicle || DRIVER_PROFILE?.vehicle || 'Vehículo Transy';
+        const assignedPlate = trackedRide?.driver_plate || '';
+
+        return (
+          <div
+            onClick={() => setExpandedDriverModal(false)}
+            className="fixed inset-0 z-[9999] bg-[#05070B]/90 backdrop-blur-md flex items-center justify-center p-4"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="relative w-full max-w-sm max-h-[85dvh] overflow-y-auto bg-[#0B1220] border border-[#3B82F6]/40 rounded-3xl p-6 shadow-2xl flex flex-col items-center text-center space-y-4"
+            >
+              <button
+                type="button"
+                onClick={() => setExpandedDriverModal(false)}
+                aria-label={t.closePreview}
+                className="absolute top-3.5 right-3.5 w-8 h-8 rounded-full bg-[#05070B] hover:bg-[#1E293B] text-slate-300 flex items-center justify-center transition"
+              >
+                <X className="w-4 h-4" />
+              </button>
+
+              <span className="text-[10px] uppercase tracking-widest text-[#60A5FA] font-bold">
+                {t.driverCardLabel}
+              </span>
+
+              <div className="p-1.5 rounded-full bg-gradient-to-tr from-[#1D4ED8] to-[#60A5FA] shadow-xl shrink-0">
+                {assignedPhoto ? (
+                  <img
+                    src={assignedPhoto}
+                    alt={assignedName}
+                    className="w-32 h-32 rounded-full object-cover object-top border-4 border-[#05070B]"
+                  />
+                ) : (
+                  <div className="w-32 h-32 rounded-full bg-[#05070B] flex items-center justify-center text-blue-300 font-black text-4xl">
+                    {driverInitials || assignedName.slice(0, 2).toUpperCase()}
+                  </div>
+                )}
+              </div>
+
+              <div className="space-y-1">
+                <h3 className="text-lg font-extrabold text-white leading-snug">
+                  {assignedName}
+                </h3>
+                <p className="text-xs text-slate-300">{assignedVehicle}</p>
+                {assignedPlate && (
+                  <div className="inline-block px-3.5 py-1 rounded-full bg-blue-950 border border-[#3B82F6]/50 text-blue-200 font-black text-xs tracking-widest">
+                    {assignedPlate}
+                  </div>
+                )}
+              </div>
+
+              {assignedVehiclePhoto && (
+                <img
+                  src={assignedVehiclePhoto}
+                  alt={t.vehiclePhotoAlt}
+                  className="w-full h-44 rounded-2xl object-cover border border-[#1E293B]"
+                />
+              )}
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Modal de Historial y Recibos */}
       {showHistoryModal && (
