@@ -1241,7 +1241,6 @@ export default function App() {
     if (!session?.user || !isOnline || activeRide || availableRides.length === 0) return;
 
     let cancelled = false;
-    const driverBucket = `${driverCoords[0].toFixed(3)},${driverCoords[1].toFixed(3)}`;
 
     const computePendingMetrics = async () => {
       const nextEntries = {};
@@ -1318,7 +1317,7 @@ export default function App() {
 
       const pulseIcon = L.divIcon({
         className: '',
-        html: '<div class="transy-pulse-marker"><span class="transy-pulse-ring"></span><span class="transy-pulse-core"></span></div>',
+        html: '<div class="transy-pulse-marker"><span class="transy-pulse-ring"></span><span className="transy-pulse-core"></span></div>',
         iconSize: [28, 28],
         iconAnchor: [14, 14],
       });
@@ -1387,7 +1386,7 @@ export default function App() {
 
       const dropoffPinIcon = L.divIcon({
         className: '',
-        html: '<div className="transy-pin-dropoff"></div>',
+        html: '<div class="transy-pin-dropoff"></div>',
         iconSize: [16, 16],
         iconAnchor: [8, 8],
       });
@@ -1571,47 +1570,68 @@ export default function App() {
       payload.completed_at = new Date().toISOString();
     }
 
-    const { error } = await supabase.from('rides').update(payload).eq('id', id);
+    let query = supabase.from('rides').update(payload).eq('id', id);
+
+    // Solo permite aceptar si el viaje sigue disponible (evita doble asignación)
+    if (status === 'accepted') {
+      query = query.in('status', ['pending', 'requested']);
+    }
+
+    const { data: updatedRows, error } = await query.select();
+
     if (error) {
       setDbError(error.message);
-    } else {
-      if (status === 'accepted') {
-        notifyPassengerPush(
-          rideObj,
-          'Transy • Conductor asignado',
-          `${driverProfile?.full_name || 'Tu conductor'} va en camino (${driverProfile?.vehicle || ''} • ${driverProfile?.plate || ''}).`
-        );
-      } else if (status === 'arrived') {
-        setNowTick(Date.now());
-        notifyPassengerPush(
-          rideObj,
-          'Transy • ¡Tu conductor llegó al punto!',
-          `${driverProfile?.full_name || 'Tu conductor'} ya llegó por ti. Tienes 5 minutos de espera.`
-        );
-      } else if (status === 'in_progress') {
-        notifyPassengerPush(
-          rideObj,
-          'Transy • Viaje iniciado',
-          `Tu viaje hacia ${getDropoffText(rideObj)} ya comenzó.`
-        );
-      } else if (status === 'completed') {
-        const totalFare = (
-          Number(rideObj?.fare ?? rideObj?.price ?? 0) + Number(rideObj?.tip || 0)
-        ).toFixed(2);
-        notifyPassengerPush(
-          rideObj,
-          'Transy • Viaje finalizado',
-          `¡Llegaste a tu destino! Total: $${totalFare}. Ya puedes calificar a tu conductor.`
-        );
-        resetDriverTripMap();
-        setRatingTargetRide(rideObj);
-        setPassengerStars(5);
-        setPassengerNote('');
-      } else if (status === 'cancelled') {
-        resetDriverTripMap();
-      }
-      await fetchRides();
+      return;
     }
+
+    if (status === 'accepted' && (!updatedRows || updatedRows.length === 0)) {
+      setDbError(
+        lang === 'es'
+          ? 'Este viaje ya fue aceptado por otro conductor o cancelado.'
+          : 'This ride was already accepted by another driver or cancelled.'
+      );
+      await fetchRides();
+      return;
+    }
+
+    setDbError(null);
+
+    if (status === 'accepted') {
+      notifyPassengerPush(
+        rideObj,
+        'Transy • Conductor asignado',
+        `${driverProfile?.full_name || 'Tu conductor'} va en camino (${driverProfile?.vehicle || ''} • ${driverProfile?.plate || ''}).`
+      );
+    } else if (status === 'arrived') {
+      setNowTick(Date.now());
+      notifyPassengerPush(
+        rideObj,
+        'Transy • ¡Tu conductor llegó al punto!',
+        `${driverProfile?.full_name || 'Tu conductor'} ya llegó por ti. Tienes 5 minutos de espera.`
+      );
+    } else if (status === 'in_progress') {
+      notifyPassengerPush(
+        rideObj,
+        'Transy • Viaje iniciado',
+        `Tu viaje hacia ${getDropoffText(rideObj)} ya comenzó.`
+      );
+    } else if (status === 'completed') {
+      const totalFare = (
+        Number(rideObj?.fare ?? rideObj?.price ?? 0) + Number(rideObj?.tip || 0)
+      ).toFixed(2);
+      notifyPassengerPush(
+        rideObj,
+        'Transy • Viaje finalizado',
+        `¡Llegaste a tu destino! Total: $${totalFare}. Ya puedes calificar a tu conductor.`
+      );
+      resetDriverTripMap();
+      setRatingTargetRide(rideObj);
+      setPassengerStars(5);
+      setPassengerNote('');
+    } else if (status === 'cancelled') {
+      resetDriverTripMap();
+    }
+    await fetchRides();
   };
 
   const handleNoShowCancel = async (rideObj) => {
