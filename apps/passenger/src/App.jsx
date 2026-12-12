@@ -441,6 +441,11 @@ export default function App() {
   const [showHistoryModal, setShowHistoryModal] = useState(false);
   const [selectedReceiptRide, setSelectedReceiptRide] = useState(null);
 
+  // Estado interactivo del sheet inferior: 'compact' (bajo) o 'expanded' (alto)
+  const [sheetState, setSheetState] = useState('compact');
+  const dragStartYRef = useRef(null);
+  const dragMovedRef = useRef(false);
+
   const [ratingStars, setRatingStars] = useState(5);
   const [selectedTip, setSelectedTip] = useState(0);
   const [customTipInput, setCustomTipInput] = useState('');
@@ -511,6 +516,35 @@ export default function App() {
   const initialAutoGpsDoneRef = useRef(false);
 
   const trackedRide = rides.find((r) => r.id === currentRideId);
+
+  // Gestos y toque en el tirador del bottom sheet para bajar o desplegar
+  const handleGripPointerDown = (e) => {
+    dragStartYRef.current = e.clientY;
+    dragMovedRef.current = false;
+  };
+
+  const handleGripPointerMove = (e) => {
+    if (dragStartYRef.current === null) return;
+    const deltaY = e.clientY - dragStartYRef.current;
+    if (Math.abs(deltaY) > 12) {
+      dragMovedRef.current = true;
+    }
+    if (deltaY > 28) {
+      setSheetState('compact');
+      dragStartYRef.current = null;
+    } else if (deltaY < -28) {
+      setSheetState('expanded');
+      dragStartYRef.current = null;
+    }
+  };
+
+  const handleGripPointerUp = () => {
+    if (!dragMovedRef.current && dragStartYRef.current !== null) {
+      setSheetState((prev) => (prev === 'compact' ? 'expanded' : 'compact'));
+    }
+    dragStartYRef.current = null;
+    dragMovedRef.current = false;
+  };
 
   // Cronómetro regresivo de 5 minutos sincronizado con arrived_at de la base de datos
   useEffect(() => {
@@ -746,7 +780,7 @@ export default function App() {
       }, 180);
       return () => clearTimeout(timer);
     }
-  }, [pinAdjustMode, currentRideId, trackedRide?.status, session?.user?.id]);
+  }, [pinAdjustMode, currentRideId, trackedRide?.status, session?.user?.id, sheetState]);
 
   const notifyDriversNewRide = (rideId, passengerLabel, fromAddr, toAddr, fareAmount) => {
     fetch('/api/send-push', {
@@ -1723,6 +1757,7 @@ export default function App() {
         localStorage.setItem('transy_ride_schedule', JSON.stringify(updatedMeta));
         setCurrentRideId(data.id);
         localStorage.setItem('transy_active_ride', data.id);
+        setSheetState('compact');
         setRatingStars(5);
         setSelectedTip(0);
         setCustomTipInput('');
@@ -1779,6 +1814,7 @@ export default function App() {
     setLiveLegStats(null);
     setRouteStats(null);
     setExpandedDriverModal(false);
+    setSheetState('compact');
     setPickupText('');
     setDropoffText('');
     setHasPickupSelected(false);
@@ -1883,7 +1919,7 @@ export default function App() {
 
   if (authLoading) {
     return (
-      <div className="min-h-screen bg-[#05070B] flex items-center justify-center text-slate-400 text-sm">
+      <div className="min-h-screen bg-[#05070B] flex items-center justify-center text-slate-400 text-base">
         {t.authLoadingText}
       </div>
     );
@@ -1909,11 +1945,11 @@ export default function App() {
               </div>
             </div>
 
-            <div className="flex bg-[#05070B] p-0.5 rounded-lg border border-[#1E293B] text-[11px] font-bold">
+            <div className="flex bg-[#05070B] p-0.5 rounded-lg border border-[#1E293B] text-xs font-bold">
               <button
                 type="button"
                 onClick={() => changeLang('en')}
-                className={`px-2 py-1 rounded-md transition ${
+                className={`px-2.5 py-1 rounded-md transition ${
                   lang === 'en' ? 'bg-[#1D4ED8] text-white' : 'text-slate-400 hover:text-white'
                 }`}
               >
@@ -1922,7 +1958,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => changeLang('es')}
-                className={`px-2 py-1 rounded-md transition ${
+                className={`px-2.5 py-1 rounded-md transition ${
                   lang === 'es' ? 'bg-[#1D4ED8] text-white' : 'text-slate-400 hover:text-white'
                 }`}
               >
@@ -2067,7 +2103,7 @@ export default function App() {
                   </button>
                 </div>
                 {passwordsMismatch && (
-                  <p className="text-[11px] text-rose-400 mt-1">{t.passwordsMismatch}</p>
+                  <p className="text-xs text-rose-400 mt-1">{t.passwordsMismatch}</p>
                 )}
               </div>
             )}
@@ -2098,6 +2134,9 @@ export default function App() {
   // -------------------------------------------------------------------------
   // Vista principal del pasajero: Mapa full-screen + Bottom Sheet azul oscuro
   // -------------------------------------------------------------------------
+  const sheetHeightClass =
+    sheetState === 'expanded' ? 'max-h-[68dvh]' : 'max-h-[34dvh]';
+
   return (
     <div className="relative h-[100dvh] w-full overflow-hidden bg-[#05070B] text-[#F8FAFC] font-sans">
       {/* Mapa de fondo a pantalla completa */}
@@ -2117,7 +2156,7 @@ export default function App() {
               <span className="font-bold tracking-wider text-xs text-white block leading-none">
                 TRANSY
               </span>
-              <span className="text-[10px] text-blue-300/90 truncate block mt-0.5 max-w-[120px]">
+              <span className="text-xs text-blue-300/90 truncate block mt-0.5 max-w-[130px]">
                 {passengerProfile?.full_name || t.subtitle}
               </span>
             </div>
@@ -2135,10 +2174,10 @@ export default function App() {
               </button>
             )}
 
-            <div className="flex bg-[#0B1220]/90 backdrop-blur-md p-0.5 rounded-full border border-[#1E293B] text-[10px] font-bold shadow-lg">
+            <div className="flex bg-[#0B1220]/90 backdrop-blur-md p-0.5 rounded-full border border-[#1E293B] text-xs font-bold shadow-lg">
               <button
                 onClick={() => changeLang('en')}
-                className={`px-2 py-1.5 rounded-full transition ${
+                className={`px-2.5 py-1.5 rounded-full transition ${
                   lang === 'en' ? 'bg-[#1D4ED8] text-white' : 'text-slate-400 hover:text-white'
                 }`}
               >
@@ -2146,7 +2185,7 @@ export default function App() {
               </button>
               <button
                 onClick={() => changeLang('es')}
-                className={`px-2 py-1.5 rounded-full transition ${
+                className={`px-2.5 py-1.5 rounded-full transition ${
                   lang === 'es' ? 'bg-[#1D4ED8] text-white' : 'text-slate-400 hover:text-white'
                 }`}
               >
@@ -2160,7 +2199,7 @@ export default function App() {
               title={t.logoutTitle}
               className="p-2.5 rounded-full bg-[#0B1220]/90 hover:bg-rose-950/80 border border-[#1E293B] text-slate-300 hover:text-rose-300 backdrop-blur-md shadow-lg transition"
             >
-              <LogOut className="w-3.5 h-3.5" />
+              <LogOut className="w-4 h-4" />
             </button>
           </div>
         </div>
@@ -2172,7 +2211,7 @@ export default function App() {
           <div className="max-w-lg mx-auto bg-[#0B1220]/95 backdrop-blur-md border border-[#3B82F6]/50 rounded-2xl px-4 py-2.5 flex items-center justify-between gap-2 shadow-2xl pointer-events-auto">
             <div className="min-w-0">
               <div
-                className={`text-xs font-bold truncate ${
+                className={`text-sm font-bold truncate ${
                   trackedRide.status === 'arrived' ? 'text-amber-300' : 'text-blue-300'
                 }`}
               >
@@ -2183,14 +2222,14 @@ export default function App() {
                   : t.liveToDropoff}
               </div>
               {!liveLegStats.hasDriverCoords && (
-                <div className="text-[10px] text-slate-400 truncate">{t.waitingDriverGps}</div>
+                <div className="text-xs text-slate-400 truncate">{t.waitingDriverGps}</div>
               )}
             </div>
             <div className="text-right shrink-0">
-              <div className="text-xs font-black text-white">
+              <div className="text-sm font-black text-white">
                 {liveLegStats.minutes} min • {liveLegStats.miles} mi
               </div>
-              <div className="text-[10px] text-blue-300/80">{t.liveRemaining}</div>
+              <div className="text-xs text-blue-300/80">{t.liveRemaining}</div>
             </div>
           </div>
         </div>
@@ -2206,24 +2245,40 @@ export default function App() {
         <LocateFixed className="w-4 h-4" />
       </button>
 
-      {/* Bottom Sheet compacto para dar más espacio al mapa */}
+      {/* Bottom Sheet interactivo (arrastrable o tocable para bajar/subir) */}
       <div className="fixed bottom-0 inset-x-0 z-20 flex flex-col items-center px-0 sm:px-4 pb-0">
-        <div className="w-full max-w-lg bg-[#0B1220]/95 backdrop-blur-xl border-t sm:border border-[#1E293B] rounded-t-3xl shadow-[0_-12px_40px_rgba(0,0,0,0.8)] max-h-[48dvh] flex flex-col overflow-hidden">
-          {/* Tirador visual estilo Lyft */}
-          <div className="flex justify-center pt-2 pb-1 shrink-0">
-            <div className="w-10 h-1 rounded-full bg-slate-700" />
+        <div
+          className={`w-full max-w-lg bg-[#0B1220]/95 backdrop-blur-xl border-t sm:border border-[#1E293B] rounded-t-3xl shadow-[0_-12px_40px_rgba(0,0,0,0.8)] ${sheetHeightClass} transition-[max-height] duration-300 ease-out flex flex-col overflow-hidden`}
+        >
+          {/* Tirador interactivo: desliza hacia abajo para compactar o arriba para desplegar */}
+          <div
+            role="button"
+            tabIndex={0}
+            aria-label={sheetState === 'compact' ? 'Desplegar panel' : 'Bajar panel'}
+            onPointerDown={handleGripPointerDown}
+            onPointerMove={handleGripPointerMove}
+            onPointerUp={handleGripPointerUp}
+            onPointerCancel={handleGripPointerUp}
+            onClick={() => {
+              if (!dragMovedRef.current) {
+                setSheetState((prev) => (prev === 'compact' ? 'expanded' : 'compact'));
+              }
+            }}
+            className="flex items-center justify-center pt-2.5 pb-2 shrink-0 cursor-grab active:cursor-grabbing select-none touch-none"
+          >
+            <div className="w-12 h-1.5 rounded-full bg-slate-500/80" />
           </div>
 
-          <div className="overflow-y-auto px-4 pt-1 pb-20 space-y-3">
+          <div className="overflow-y-auto px-4 pt-1 pb-24 space-y-3.5">
             {verifyingPayment && (
-              <div className="bg-blue-950/80 border border-[#3B82F6]/50 text-blue-200 p-3 rounded-2xl text-xs flex items-center gap-2">
+              <div className="bg-blue-950/80 border border-[#3B82F6]/50 text-blue-200 p-3 rounded-2xl text-sm flex items-center gap-2">
                 <CreditCard className="w-4 h-4 text-[#60A5FA] animate-pulse shrink-0" />
                 <span>{t.verifyingPayment}</span>
               </div>
             )}
 
             {paymentNotice && (
-              <div className="bg-amber-950/80 border border-amber-500/50 text-amber-200 p-3 rounded-2xl text-xs flex items-center justify-between gap-2">
+              <div className="bg-amber-950/80 border border-amber-500/50 text-amber-200 p-3 rounded-2xl text-sm flex items-center justify-between gap-2">
                 <span>{paymentNotice}</span>
                 <button
                   onClick={() => setPaymentNotice(null)}
@@ -2235,7 +2290,7 @@ export default function App() {
             )}
 
             {dbError && (
-              <div className="bg-rose-950/80 border border-rose-500/50 text-rose-200 p-3 rounded-2xl text-xs flex items-center gap-2">
+              <div className="bg-rose-950/80 border border-rose-500/50 text-rose-200 p-3 rounded-2xl text-sm flex items-center gap-2">
                 <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
                 <span>{dbError}</span>
               </div>
@@ -2246,50 +2301,50 @@ export default function App() {
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 flex-wrap">
                     <span
-                      className={`text-[11px] font-bold px-3 py-1 rounded-full ${
+                      className={`text-xs font-bold px-3 py-1 rounded-full ${
                         t.statuses[trackedRide.status]?.color || 'bg-slate-800 text-white'
                       }`}
                     >
                       {t.statuses[trackedRide.status]?.badge || trackedRide.status}
                     </span>
                     {trackedRide.payment_status === 'paid' ? (
-                      <span className="text-[10px] font-extrabold px-2.5 py-1 rounded-full bg-blue-950 text-blue-300 border border-blue-700/60">
+                      <span className="text-xs font-extrabold px-2.5 py-1 rounded-full bg-blue-950 text-blue-300 border border-blue-700/60">
                         {t.paidOnlineBadge}
                       </span>
                     ) : (
-                      <span className="text-[10px] font-bold px-2.5 py-1 rounded-full bg-[#05070B] text-slate-300 border border-[#1E293B]">
+                      <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-[#05070B] text-slate-300 border border-[#1E293B]">
                         {t.payOnPickupBadge}
                       </span>
                     )}
                   </div>
-                  <span className="text-xl font-black text-white">
+                  <span className="text-2xl font-black text-white">
                     ${(Number(trackedRide.fare || 0) + Number(trackedRide.tip || 0)).toFixed(2)}
                   </span>
                 </div>
 
                 {trackedRide.status === 'arrived' && (
-                  <div className="bg-amber-500/15 border border-amber-400/50 rounded-2xl px-3.5 py-2 flex items-center justify-between gap-2.5 text-amber-200 text-xs font-bold">
+                  <div className="bg-amber-500/15 border border-amber-400/50 rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2.5 text-amber-200 text-sm font-bold">
                     <div className="flex items-center gap-2 min-w-0">
                       <BellRing className="w-4 h-4 text-amber-300 shrink-0 animate-bounce" />
                       <span className="truncate">{t.liveArrivedBanner}</span>
                     </div>
-                    <span className="text-sm font-black tabular-nums text-amber-300 shrink-0">
+                    <span className="text-base font-black tabular-nums text-amber-300 shrink-0">
                       {waitCountdownText}
                     </span>
                   </div>
                 )}
 
                 {trackedRide.status === 'cancelled' && trackedRide.cancelled_reason === 'no_show' && (
-                  <div className="bg-rose-950/60 border border-rose-500/50 rounded-2xl px-3.5 py-2 text-rose-200 text-xs font-bold">
+                  <div className="bg-rose-950/60 border border-rose-500/50 rounded-2xl px-3.5 py-2.5 text-rose-200 text-sm font-bold">
                     {t.noShowCancelledBanner(trackedRide.cancellation_fee || 0)}
                   </div>
                 )}
 
                 <div>
-                  <h2 className="text-sm font-bold text-white">
+                  <h2 className="text-base font-bold text-white">
                     {t.statuses[trackedRide.status]?.title}
                   </h2>
-                  <p className="text-[11px] text-slate-400 mt-0.5">
+                  <p className="text-xs text-slate-300 mt-0.5">
                     {t.serviceWord} {trackedRide.service_type} •{' '}
                     {hasAssignedDriver && liveLegStats
                       ? `${liveLegStats.miles} mi • ${liveLegStats.minutes} min (${t.liveRemaining})`
@@ -2297,21 +2352,21 @@ export default function App() {
                   </p>
                 </div>
 
-                <div className="space-y-1.5 text-xs bg-[#05070B] p-3 rounded-2xl border border-[#1E293B]">
+                <div className="space-y-2 text-sm bg-[#05070B] p-3.5 rounded-2xl border border-[#1E293B]">
                   <div className="flex items-start gap-2">
-                    <Clock className="w-3.5 h-3.5 text-[#60A5FA] shrink-0 mt-0.5" />
+                    <Clock className="w-4 h-4 text-[#60A5FA] shrink-0 mt-0.5" />
                     <span className="text-slate-200 truncate">
                       <strong className="text-white">{t.whenWord}:</strong> {localizedWhenText}
                     </span>
                   </div>
                   <div className="flex items-start gap-2">
-                    <MapPin className="w-3.5 h-3.5 text-[#3B82F6] shrink-0 mt-0.5" />
+                    <MapPin className="w-4 h-4 text-[#3B82F6] shrink-0 mt-0.5" />
                     <span className="text-slate-200 truncate">
                       <strong className="text-white">{t.originWord}:</strong> {trackedRide.pickup}
                     </span>
                   </div>
                   <div className="flex items-start gap-2">
-                    <Navigation className="w-3.5 h-3.5 text-[#93C5FD] shrink-0 mt-0.5" />
+                    <Navigation className="w-4 h-4 text-[#93C5FD] shrink-0 mt-0.5" />
                     <span className="text-slate-200 truncate">
                       <strong className="text-white">{t.dropoffWord}:</strong> {trackedRide.dropoff}
                     </span>
@@ -2335,7 +2390,7 @@ export default function App() {
 
                     return (
                       <div className="space-y-2">
-                        <div className="flex items-center gap-3 bg-[#05070B] border border-[#1E293B] rounded-2xl p-2.5">
+                        <div className="flex items-center gap-3 bg-[#05070B] border border-[#1E293B] rounded-2xl p-3">
                           <button
                             type="button"
                             onClick={() => setExpandedDriverModal(true)}
@@ -2346,21 +2401,21 @@ export default function App() {
                               <img
                                 src={assignedPhoto}
                                 alt={assignedName}
-                                className="w-11 h-11 rounded-full object-cover object-top border-2 border-[#3B82F6] group-hover:scale-105 transition shrink-0"
+                                className="w-12 h-12 rounded-full object-cover object-[50%_75%] border-2 border-[#3B82F6] group-hover:scale-105 transition shrink-0"
                               />
                             ) : (
-                              <div className="w-11 h-11 rounded-full bg-blue-950 border border-[#3B82F6]/60 flex items-center justify-center text-blue-300 font-bold text-xs shrink-0">
+                              <div className="w-12 h-12 rounded-full bg-blue-950 border border-[#3B82F6]/60 flex items-center justify-center text-blue-300 font-bold text-sm shrink-0">
                                 {driverInitials || assignedName.slice(0, 2).toUpperCase()}
                               </div>
                             )}
                           </button>
 
                           <div className="min-w-0 flex-1">
-                            <p className="text-[10px] uppercase tracking-wider text-[#60A5FA] font-bold leading-none">
+                            <p className="text-xs uppercase tracking-wider text-[#60A5FA] font-bold leading-none">
                               {t.driverCardLabel}
                             </p>
-                            <p className="text-sm font-bold text-white truncate mt-1">{assignedName}</p>
-                            <p className="text-xs text-slate-300 truncate">
+                            <p className="text-base font-bold text-white truncate mt-1">{assignedName}</p>
+                            <p className="text-sm text-slate-300 truncate">
                               {assignedVehicle}
                               {assignedPlate ? ' • ' : ''}
                               {assignedPlate && (
@@ -2381,7 +2436,7 @@ export default function App() {
                               <img
                                 src={assignedVehiclePhoto}
                                 alt={t.vehiclePhotoAlt}
-                                className="w-14 h-10 rounded-lg object-cover border border-[#1E293B] shrink-0"
+                                className="w-16 h-11 rounded-lg object-cover border border-[#1E293B] shrink-0"
                               />
                             </button>
                           )}
@@ -2392,9 +2447,9 @@ export default function App() {
                             <>
                               <a
                                 href={`sms:${assignedPhone}&body=${encodeURIComponent(outboundMessage)}`}
-                                className="bg-[#1D4ED8] hover:bg-[#2563EB] text-white font-bold py-2 rounded-xl text-xs flex items-center justify-center gap-1.5 transition"
+                                className="bg-[#1D4ED8] hover:bg-[#2563EB] text-white font-bold py-2.5 rounded-xl text-sm flex items-center justify-center gap-1.5 transition"
                               >
-                                <MessageSquare className="w-3.5 h-3.5" />
+                                <MessageSquare className="w-4 h-4" />
                                 {t.smsBtn}
                               </a>
                               <a
@@ -2403,9 +2458,9 @@ export default function App() {
                                 )}`}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                className="bg-[#05070B] hover:bg-[#1E293B] text-blue-300 border border-[#1E293B] font-bold py-2 rounded-xl text-xs flex items-center justify-center gap-1.5 transition"
+                                className="bg-[#05070B] hover:bg-[#1E293B] text-blue-300 border border-[#1E293B] font-bold py-2.5 rounded-xl text-sm flex items-center justify-center gap-1.5 transition"
                               >
-                                <MessageCircle className="w-3.5 h-3.5" />
+                                <MessageCircle className="w-4 h-4" />
                                 {t.whatsappBtn}
                               </a>
                             </>
@@ -2419,11 +2474,11 @@ export default function App() {
                                 plate: assignedPlate
                               })
                             }
-                            className={`bg-[#05070B] hover:bg-[#1E293B] text-slate-200 border border-[#1E293B] font-bold py-2 rounded-xl text-xs flex items-center justify-center gap-1.5 transition ${
+                            className={`bg-[#05070B] hover:bg-[#1E293B] text-slate-200 border border-[#1E293B] font-bold py-2.5 rounded-xl text-sm flex items-center justify-center gap-1.5 transition ${
                               assignedPhone ? '' : 'col-span-3'
                             }`}
                           >
-                            <Share2 className="w-3.5 h-3.5 text-[#60A5FA]" />
+                            <Share2 className="w-4 h-4 text-[#60A5FA]" />
                             <span className="truncate">{assignedPhone ? 'Share' : t.shareTripBtn}</span>
                           </button>
                         </div>
@@ -2435,7 +2490,7 @@ export default function App() {
                   <div className="bg-[#05070B] border border-[#1E293B] rounded-2xl p-3.5 space-y-3">
                     {trackedRide.rating || ratingSubmittedRideId === trackedRide.id ? (
                       <div className="text-center space-y-1.5 py-2">
-                        <p className="text-xs font-bold text-[#60A5FA]">{t.ratingSavedBadge}</p>
+                        <p className="text-sm font-bold text-[#60A5FA]">{t.ratingSavedBadge}</p>
                         <div className="flex justify-center gap-1">
                           {[1, 2, 3, 4, 5].map((star) => (
                             <Star
@@ -2452,8 +2507,8 @@ export default function App() {
                     ) : (
                       <>
                         <div className="text-center">
-                          <h3 className="text-sm font-bold text-white">{t.rateTitle}</h3>
-                          <p className="text-[11px] text-slate-400">{t.rateSubtitle}</p>
+                          <h3 className="text-base font-bold text-white">{t.rateTitle}</h3>
+                          <p className="text-xs text-slate-400">{t.rateSubtitle}</p>
                         </div>
 
                         <div className="flex justify-center gap-2">
@@ -2476,7 +2531,7 @@ export default function App() {
                         </div>
 
                         <div className="space-y-1.5">
-                          <label className="text-[11px] text-slate-400 block">
+                          <label className="text-xs text-slate-400 block">
                             {t.tipSectionLabel}
                           </label>
                           <div className="grid grid-cols-4 gap-1.5">
@@ -2508,7 +2563,7 @@ export default function App() {
                             value={customTipInput}
                             onChange={(e) => setCustomTipInput(e.target.value)}
                             placeholder={t.customTipPlaceholder}
-                            className="w-full bg-[#0B1220] border border-[#1E293B] focus:border-[#3B82F6] rounded-xl px-3 py-2 text-xs text-white outline-none"
+                            className="w-full bg-[#0B1220] border border-[#1E293B] focus:border-[#3B82F6] rounded-xl px-3 py-2 text-sm text-white outline-none"
                           />
                         </div>
 
@@ -2517,14 +2572,14 @@ export default function App() {
                           value={ratingComment}
                           onChange={(e) => setRatingComment(e.target.value)}
                           placeholder={t.commentPlaceholder}
-                          className="w-full bg-[#0B1220] border border-[#1E293B] focus:border-[#3B82F6] rounded-xl px-3 py-2 text-xs text-white outline-none"
+                          className="w-full bg-[#0B1220] border border-[#1E293B] focus:border-[#3B82F6] rounded-xl px-3 py-2 text-sm text-white outline-none"
                         />
 
                         <button
                           type="button"
                           disabled={submittingRating}
                           onClick={() => handleSubmitRatingAndTip(trackedRide)}
-                          className="w-full bg-[#1D4ED8] hover:bg-[#2563EB] text-white font-bold py-2.5 rounded-xl text-xs transition"
+                          className="w-full bg-[#1D4ED8] hover:bg-[#2563EB] text-white font-bold py-2.5 rounded-xl text-sm transition"
                         >
                           {submittingRating ? t.savingRating : t.submitRatingBtn}
                         </button>
@@ -2536,14 +2591,14 @@ export default function App() {
                 {trackedRide.status === 'completed' || trackedRide.status === 'cancelled' ? (
                   <button
                     onClick={handleDismissTrackedRide}
-                    className="w-full bg-[#1D4ED8] hover:bg-[#2563EB] text-white font-bold py-3 rounded-2xl text-xs transition"
+                    className="w-full bg-[#1D4ED8] hover:bg-[#2563EB] text-white font-bold py-3 rounded-2xl text-sm transition"
                   >
                     {t.bookAnother}
                   </button>
                 ) : (
                   <button
                     onClick={() => handleCancelRide(trackedRide)}
-                    className="w-full bg-transparent hover:bg-rose-950/40 text-slate-400 hover:text-rose-300 font-medium py-1.5 rounded-xl text-xs"
+                    className="w-full bg-transparent hover:bg-rose-950/40 text-slate-300 hover:text-rose-300 font-medium py-2 rounded-xl text-sm"
                   >
                     {t.cancelRide}
                   </button>
@@ -2553,7 +2608,7 @@ export default function App() {
               <div className="space-y-3">
                 {/* Título + cotización */}
                 <div className="flex items-center justify-between gap-2">
-                  <h2 className="text-xl font-extrabold text-white tracking-tight">
+                  <h2 className="text-2xl font-extrabold text-white tracking-tight">
                     {t.whereToTitle}
                   </h2>
                   {hasCalculatedQuote ? (
@@ -2562,14 +2617,14 @@ export default function App() {
                     </span>
                   ) : (
                     calculatingQuote && (
-                      <span className="text-[11px] text-blue-300">{t.calculatingRoute}</span>
+                      <span className="text-xs text-blue-300">{t.calculatingRoute}</span>
                     )
                   )}
                 </div>
 
                 {/* 1. Primero: Ubicación del pasajero / Dirección de recogida */}
                 <div className="relative">
-                  <div className="flex items-center bg-[#05070B] border border-[#1E293B] rounded-2xl px-3.5 py-2.5 focus-within:border-[#3B82F6]">
+                  <div className="flex items-center bg-[#05070B] border border-[#1E293B] rounded-2xl px-3.5 py-3 focus-within:border-[#3B82F6]">
                     <MapPin className="w-4 h-4 text-[#3B82F6] mr-2.5 shrink-0" />
                     <input
                       type="text"
@@ -2582,7 +2637,7 @@ export default function App() {
                         }, 180);
                       }}
                       placeholder={t.pickupPlaceholder}
-                      className="bg-transparent w-full text-sm text-white placeholder-slate-400 focus:outline-none"
+                      className="bg-transparent w-full text-base text-white placeholder-slate-400 focus:outline-none"
                     />
                     {pickupText && (
                       <button
@@ -2599,7 +2654,7 @@ export default function App() {
                     )}
                   </div>
                   {searchingField === 'pickup' && (
-                    <div className="text-[11px] text-slate-400 mt-1 px-1">{t.searchingAddr}</div>
+                    <div className="text-xs text-slate-400 mt-1 px-1">{t.searchingAddr}</div>
                   )}
                   {pickupSuggestions.length > 0 && (
                     <div className="absolute left-0 right-0 mt-1.5 bg-[#0B1220] border border-[#1E293B] rounded-2xl shadow-2xl z-40 overflow-hidden max-h-48 overflow-y-auto">
@@ -2618,11 +2673,11 @@ export default function App() {
                         >
                           <MapPin className="w-4 h-4 text-[#3B82F6] shrink-0 mt-0.5" />
                           <div className="min-w-0">
-                            <div className="text-xs font-semibold text-white truncate">
+                            <div className="text-sm font-semibold text-white truncate">
                               {item.title}
                             </div>
                             {item.subtitle && (
-                              <div className="text-[11px] text-slate-400 truncate">
+                              <div className="text-xs text-slate-400 truncate">
                                 {item.subtitle}
                               </div>
                             )}
@@ -2635,7 +2690,7 @@ export default function App() {
 
                 {/* 2. Después: ¿A dónde vas? (Destino) */}
                 <div className="relative">
-                  <div className="flex items-center bg-[#05070B] border-2 border-[#3B82F6] rounded-2xl px-3.5 py-2.5 shadow-lg shadow-blue-950/40">
+                  <div className="flex items-center bg-[#05070B] border-2 border-[#3B82F6] rounded-2xl px-3.5 py-3 shadow-lg shadow-blue-950/40">
                     <Search className="w-4 h-4 text-[#60A5FA] mr-2.5 shrink-0" />
                     <input
                       type="text"
@@ -2648,7 +2703,7 @@ export default function App() {
                         }, 180);
                       }}
                       placeholder={t.dropoffPlaceholder}
-                      className="bg-transparent w-full text-sm font-medium text-white placeholder-slate-400 focus:outline-none"
+                      className="bg-transparent w-full text-base font-medium text-white placeholder-slate-400 focus:outline-none"
                     />
                     {dropoffText && (
                       <button
@@ -2665,7 +2720,7 @@ export default function App() {
                     )}
                   </div>
                   {searchingField === 'dropoff' && (
-                    <div className="text-[11px] text-slate-400 mt-1 px-1">{t.searchingAddr}</div>
+                    <div className="text-xs text-slate-400 mt-1 px-1">{t.searchingAddr}</div>
                   )}
                   {dropoffSuggestions.length > 0 && (
                     <div className="absolute left-0 right-0 mt-1.5 bg-[#0B1220] border border-[#1E293B] rounded-2xl shadow-2xl z-40 overflow-hidden max-h-52 overflow-y-auto">
@@ -2684,11 +2739,11 @@ export default function App() {
                         >
                           <Navigation className="w-4 h-4 text-[#60A5FA] shrink-0 mt-0.5" />
                           <div className="min-w-0">
-                            <div className="text-xs font-semibold text-white truncate">
+                            <div className="text-sm font-semibold text-white truncate">
                               {item.title}
                             </div>
                             {item.subtitle && (
-                              <div className="text-[11px] text-slate-400 truncate">
+                              <div className="text-xs text-slate-400 truncate">
                                 {item.subtitle}
                               </div>
                             )}
@@ -2704,10 +2759,10 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => setIsScheduled((prev) => !prev)}
-                    className={`shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1.5 border transition ${
+                    className={`shrink-0 px-3.5 py-2 rounded-full text-xs font-bold flex items-center gap-1.5 border transition ${
                       isScheduled
                         ? 'bg-[#1D4ED8] text-white border-[#3B82F6]'
-                        : 'bg-[#05070B] text-slate-300 border-[#1E293B] hover:border-slate-600'
+                        : 'bg-[#05070B] text-slate-200 border-[#1E293B] hover:border-slate-600'
                     }`}
                   >
                     <Calendar className="w-3.5 h-3.5" />
@@ -2718,7 +2773,7 @@ export default function App() {
                     type="button"
                     onClick={() => handleUseCurrentGPS(false)}
                     disabled={gpsLoading}
-                    className="shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1.5 bg-[#05070B] text-blue-300 border border-[#1E293B] hover:border-[#3B82F6] transition"
+                    className="shrink-0 px-3.5 py-2 rounded-full text-xs font-bold flex items-center gap-1.5 bg-[#05070B] text-blue-300 border border-[#1E293B] hover:border-[#3B82F6] transition"
                   >
                     <Compass className={`w-3.5 h-3.5 ${gpsLoading ? 'animate-spin' : ''}`} />
                     {gpsLoading ? t.locating : t.useGps}
@@ -2727,10 +2782,10 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => setPinAdjustMode((prev) => !prev)}
-                    className={`shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1.5 border transition ${
+                    className={`shrink-0 px-3.5 py-2 rounded-full text-xs font-bold flex items-center gap-1.5 border transition ${
                       pinAdjustMode
                         ? 'bg-[#1D4ED8] text-white border-[#3B82F6]'
-                        : 'bg-[#05070B] text-slate-300 border-[#1E293B] hover:border-slate-600'
+                        : 'bg-[#05070B] text-slate-200 border-[#1E293B] hover:border-slate-600'
                     }`}
                   >
                     {pinAdjustMode ? <Check className="w-3.5 h-3.5" /> : <Move className="w-3.5 h-3.5" />}
@@ -2741,35 +2796,35 @@ export default function App() {
                 {isScheduled && (
                   <div className="grid grid-cols-2 gap-2 bg-[#05070B] border border-[#3B82F6]/40 p-2.5 rounded-2xl">
                     <div>
-                      <label className="text-[10px] text-slate-400 mb-0.5 block">{t.dateLabel}</label>
+                      <label className="text-xs text-slate-400 mb-0.5 block">{t.dateLabel}</label>
                       <input
                         type="date"
                         value={scheduledDate}
                         onChange={(e) => setScheduledDate(e.target.value)}
-                        className="w-full bg-[#0B1220] border border-[#1E293B] rounded-lg px-2 py-1.5 text-xs text-white focus:border-[#3B82F6] outline-none"
+                        className="w-full bg-[#0B1220] border border-[#1E293B] rounded-lg px-2.5 py-1.5 text-sm text-white focus:border-[#3B82F6] outline-none"
                       />
                     </div>
                     <div>
-                      <label className="text-[10px] text-slate-400 mb-0.5 block">{t.timeLabel}</label>
+                      <label className="text-xs text-slate-400 mb-0.5 block">{t.timeLabel}</label>
                       <input
                         type="time"
                         value={scheduledTime}
                         onChange={(e) => setScheduledTime(e.target.value)}
-                        className="w-full bg-[#0B1220] border border-[#1E293B] rounded-lg px-2 py-1.5 text-xs text-white focus:border-[#3B82F6] outline-none"
+                        className="w-full bg-[#0B1220] border border-[#1E293B] rounded-lg px-2.5 py-1.5 text-sm text-white focus:border-[#3B82F6] outline-none"
                       />
                     </div>
                   </div>
                 )}
 
                 {/* Nombre del pasajero */}
-                <div className="flex items-center bg-[#05070B] border border-[#1E293B] rounded-xl px-3 py-2 focus-within:border-[#3B82F6]">
-                  <User className="w-3.5 h-3.5 text-slate-400 mr-2 shrink-0" />
+                <div className="flex items-center bg-[#05070B] border border-[#1E293B] rounded-xl px-3.5 py-2.5 focus-within:border-[#3B82F6]">
+                  <User className="w-4 h-4 text-slate-400 mr-2 shrink-0" />
                   <input
                     type="text"
                     value={passengerName}
                     onChange={(e) => setPassengerName(e.target.value)}
                     placeholder={t.namePlaceholder}
-                    className="bg-transparent w-full text-xs text-white placeholder-slate-500 focus:outline-none"
+                    className="bg-transparent w-full text-sm text-white placeholder-slate-400 focus:outline-none"
                   />
                 </div>
 
@@ -2783,7 +2838,7 @@ export default function App() {
                         key={tier.id}
                         type="button"
                         onClick={() => setSelectedTier(tier.id)}
-                        className={`w-full flex items-center justify-between px-3 py-2.5 rounded-2xl border transition text-left ${
+                        className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-2xl border transition text-left ${
                           active
                             ? 'bg-[#1D4ED8]/20 border-[#3B82F6]'
                             : 'bg-[#05070B] border-[#1E293B] hover:border-slate-700'
@@ -2800,14 +2855,14 @@ export default function App() {
                             <Car className="w-4 h-4" />
                           </div>
                           <div>
-                            <div className="font-bold text-xs text-white">{tier.name}</div>
-                            <div className="text-[11px] text-slate-400">{tier.desc}</div>
+                            <div className="font-bold text-sm text-white">{tier.name}</div>
+                            <div className="text-xs text-slate-300">{tier.desc}</div>
                           </div>
                         </div>
                         {tierPrice && (
                           <div className="text-right">
-                            <div className="font-extrabold text-sm text-white">${tierPrice}</div>
-                            <div className="text-[10px] text-[#60A5FA] font-medium">
+                            <div className="font-extrabold text-base text-white">${tierPrice}</div>
+                            <div className="text-xs text-[#60A5FA] font-medium">
                               {isScheduled ? t.scheduledBadge : tier.eta}
                             </div>
                           </div>
@@ -2822,25 +2877,25 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => setPaymentMode('online')}
-                    className={`py-2 px-2 rounded-lg text-[11px] font-bold transition flex items-center justify-center gap-1.5 ${
+                    className={`py-2.5 px-2 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 ${
                       paymentMode === 'online'
                         ? 'bg-[#1D4ED8] text-white'
                         : 'text-slate-400 hover:text-white'
                     }`}
                   >
-                    <CreditCard className="w-3.5 h-3.5 shrink-0" />
+                    <CreditCard className="w-4 h-4 shrink-0" />
                     <span>{t.payOnlineOption}</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => setPaymentMode('cash')}
-                    className={`py-2 px-2 rounded-lg text-[11px] font-bold transition flex items-center justify-center gap-1.5 ${
+                    className={`py-2.5 px-2 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 ${
                       paymentMode === 'cash'
                         ? 'bg-[#1D4ED8] text-white'
                         : 'text-slate-400 hover:text-white'
                     }`}
                   >
-                    <Banknote className="w-3.5 h-3.5 shrink-0" />
+                    <Banknote className="w-4 h-4 shrink-0" />
                     <span>{t.payDriverOption}</span>
                   </button>
                 </div>
@@ -2850,7 +2905,7 @@ export default function App() {
                   type="button"
                   onClick={handleRequestRide}
                   disabled={loading || verifyingPayment || !hasCalculatedQuote}
-                  className="w-full bg-[#1D4ED8] hover:bg-[#2563EB] disabled:opacity-45 disabled:cursor-not-allowed text-white font-bold py-3.5 rounded-2xl transition shadow-lg shadow-blue-950/70 text-sm"
+                  className="w-full bg-[#1D4ED8] hover:bg-[#2563EB] disabled:opacity-45 disabled:cursor-not-allowed text-white font-bold py-3.5 rounded-2xl transition shadow-lg shadow-blue-950/70 text-base"
                 >
                   {loading
                     ? paymentMode === 'online'
@@ -2943,12 +2998,12 @@ export default function App() {
                 type="button"
                 onClick={() => setExpandedDriverModal(false)}
                 aria-label={t.closePreview}
-                className="absolute top-3.5 right-3.5 w-8 h-8 rounded-full bg-[#05070B] hover:bg-[#1E293B] text-slate-300 flex items-center justify-center transition"
+                className="absolute top-3.5 right-3.5 w-9 h-9 rounded-full bg-[#05070B] hover:bg-[#1E293B] text-slate-300 flex items-center justify-center transition"
               >
                 <X className="w-4 h-4" />
               </button>
 
-              <span className="text-[10px] uppercase tracking-widest text-[#60A5FA] font-bold">
+              <span className="text-xs uppercase tracking-widest text-[#60A5FA] font-bold">
                 {t.driverCardLabel}
               </span>
 
@@ -2957,7 +3012,7 @@ export default function App() {
                   <img
                     src={assignedPhoto}
                     alt={assignedName}
-                    className="w-32 h-32 rounded-full object-cover object-top border-4 border-[#05070B]"
+                    className="w-32 h-32 rounded-full object-cover object-[50%_75%] border-4 border-[#05070B]"
                   />
                 ) : (
                   <div className="w-32 h-32 rounded-full bg-[#05070B] flex items-center justify-center text-blue-300 font-black text-4xl">
@@ -2967,12 +3022,12 @@ export default function App() {
               </div>
 
               <div className="space-y-1">
-                <h3 className="text-lg font-extrabold text-white leading-snug">
+                <h3 className="text-xl font-extrabold text-white leading-snug">
                   {assignedName}
                 </h3>
-                <p className="text-xs text-slate-300">{assignedVehicle}</p>
+                <p className="text-sm text-slate-300">{assignedVehicle}</p>
                 {assignedPlate && (
-                  <div className="inline-block px-3.5 py-1 rounded-full bg-blue-950 border border-[#3B82F6]/50 text-blue-200 font-black text-xs tracking-widest">
+                  <div className="inline-block px-4 py-1 rounded-full bg-blue-950 border border-[#3B82F6]/50 text-blue-200 font-black text-sm tracking-widest">
                     {assignedPlate}
                   </div>
                 )}
@@ -3026,13 +3081,13 @@ export default function App() {
             </div>
 
             {selectedReceiptRide ? (
-              <div className="space-y-3 text-xs overflow-y-auto pr-1">
+              <div className="space-y-3 text-sm overflow-y-auto pr-1">
                 <div className="bg-[#05070B] border border-[#1E293B] rounded-2xl p-4 space-y-2.5">
                   <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-bold text-[#60A5FA] uppercase">
+                    <span className="text-xs font-bold text-[#60A5FA] uppercase">
                       {selectedReceiptRide.service_type || 'TRANSY X'}
                     </span>
-                    <span className="text-[11px] text-slate-400">
+                    <span className="text-xs text-slate-400">
                       {new Date(selectedReceiptRide.created_at).toLocaleDateString()}
                     </span>
                   </div>
@@ -3056,7 +3111,7 @@ export default function App() {
                       <span>{t.tipReceiptLabel}</span>
                       <span>${Number(selectedReceiptRide.tip || 0).toFixed(2)}</span>
                     </div>
-                    <div className="flex justify-between text-sm font-black text-[#60A5FA] pt-1 border-t border-[#1E293B]">
+                    <div className="flex justify-between text-base font-black text-[#60A5FA] pt-1 border-t border-[#1E293B]">
                       <span>{t.totalPaidLabel}</span>
                       <span>
                         $
@@ -3074,12 +3129,12 @@ export default function App() {
                   onClick={() => handleRepeatTripFromHistory(selectedReceiptRide)}
                   className="w-full bg-[#1D4ED8] hover:bg-[#2563EB] text-white font-bold py-3 rounded-2xl flex items-center justify-center gap-1.5"
                 >
-                  <RotateCcw className="w-3.5 h-3.5" />
+                  <RotateCcw className="w-4 h-4" />
                   {t.repeatRideBtn}
                 </button>
               </div>
             ) : myPastRides.length === 0 ? (
-              <p className="text-xs text-slate-400 text-center py-6">{t.noTripsYet}</p>
+              <p className="text-sm text-slate-400 text-center py-6">{t.noTripsYet}</p>
             ) : (
               <div className="space-y-2.5 overflow-y-auto pr-1">
                 {myPastRides.map((item) => {
@@ -3090,31 +3145,31 @@ export default function App() {
                       className="bg-[#05070B] border border-[#1E293B] rounded-2xl p-3.5 space-y-2"
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-[11px] font-bold text-[#60A5FA]">
+                        <span className="text-xs font-bold text-[#60A5FA]">
                           {item.service_type || 'TRANSY'} •{' '}
                           {new Date(item.created_at).toLocaleDateString()}
                         </span>
-                        <span className="text-sm font-extrabold text-white">
+                        <span className="text-base font-extrabold text-white">
                           ${totalItem.toFixed(2)}
                         </span>
                       </div>
-                      <p className="text-xs text-slate-300 truncate">
+                      <p className="text-sm text-slate-300 truncate">
                         {item.pickup} → {item.dropoff}
                       </p>
                       <div className="flex items-center gap-2 pt-1">
                         <button
                           type="button"
                           onClick={() => setSelectedReceiptRide(item)}
-                          className="flex-1 py-1.5 rounded-xl bg-[#0B1220] hover:bg-[#1E293B] border border-[#1E293B] text-xs font-semibold text-slate-200"
+                          className="flex-1 py-2 rounded-xl bg-[#0B1220] hover:bg-[#1E293B] border border-[#1E293B] text-xs font-semibold text-slate-200"
                         >
                           {t.viewReceiptBtn}
                         </button>
                         <button
                           type="button"
                           onClick={() => handleRepeatTripFromHistory(item)}
-                          className="flex-1 py-1.5 rounded-xl bg-[#1D4ED8]/20 hover:bg-[#1D4ED8]/30 border border-[#3B82F6]/40 text-xs font-bold text-blue-300 flex items-center justify-center gap-1"
+                          className="flex-1 py-2 rounded-xl bg-[#1D4ED8]/20 hover:bg-[#1D4ED8]/30 border border-[#3B82F6]/40 text-xs font-bold text-blue-300 flex items-center justify-center gap-1"
                         >
-                          <RotateCcw className="w-3 h-3" />
+                          <RotateCcw className="w-3.5 h-3.5" />
                           {t.repeatRideBtn}
                         </button>
                       </div>
@@ -3144,12 +3199,12 @@ export default function App() {
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <p className="text-xs text-slate-200">{t.iosInstallStep1}</p>
-            <p className="text-xs text-slate-200">{t.iosInstallStep2}</p>
+            <p className="text-sm text-slate-200">{t.iosInstallStep1}</p>
+            <p className="text-sm text-slate-200">{t.iosInstallStep2}</p>
             <button
               type="button"
               onClick={() => setShowIosGuide(false)}
-              className="w-full py-2.5 rounded-2xl bg-[#1D4ED8] text-white text-xs font-bold"
+              className="w-full py-2.5 rounded-2xl bg-[#1D4ED8] text-white text-sm font-bold"
             >
               {t.understood}
             </button>
