@@ -1,21 +1,6 @@
 import webpush from 'web-push';
 import { createClient } from '@supabase/supabase-js';
 
-const vapidPublicKey = process.env.VITE_VAPID_PUBLIC_KEY?.trim();
-const vapidPrivateKey = process.env.VITE_VAPID_PRIVATE_KEY?.trim();
-const vapidSubject = (process.env.VAPID_SUBJECT || 'mailto:soporte@transy.app').trim();
-const supabaseUrl = process.env.VITE_SUPABASE_URL?.trim();
-const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
-
-if (vapidPublicKey && vapidPrivateKey) {
-  webpush.setVapidDetails(vapidSubject, vapidPublicKey, vapidPrivateKey);
-}
-
-const supabaseAdmin =
-  supabaseUrl && supabaseServiceKey
-    ? createClient(supabaseUrl, supabaseServiceKey)
-    : null;
-
 const isExpiredPushError = (err) => {
   const statusCode = Number(err?.statusCode || err?.code || 0);
   if (statusCode === 410 || statusCode === 404) return true;
@@ -36,17 +21,26 @@ export default async function handler(req, res) {
   }
 
   try {
+    const vapidPublicKey = process.env.VITE_VAPID_PUBLIC_KEY?.trim();
+    const vapidPrivateKey = process.env.VITE_VAPID_PRIVATE_KEY?.trim();
+    const vapidSubject = (process.env.VAPID_SUBJECT || 'mailto:soporte@transy.app').trim();
+    const supabaseUrl = process.env.VITE_SUPABASE_URL?.trim();
+    const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+
     if (!vapidPublicKey || !vapidPrivateKey) {
       return res.status(500).json({
         error: 'Missing VITE_VAPID_PUBLIC_KEY or VAPID_PRIVATE_KEY'
       });
     }
 
-    if (!supabaseAdmin) {
+    if (!supabaseUrl || !supabaseServiceKey) {
       return res.status(500).json({
         error: 'Missing VITE_SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY'
       });
     }
+
+    webpush.setVapidDetails(vapidSubject, vapidPublicKey, vapidPrivateKey);
+    const supabaseAdmin = createClient(supabaseUrl, supabaseServiceKey);
 
     const { target_role, target_user_id, title, body, url, tag } = req.body || {};
 
@@ -151,6 +145,6 @@ export default async function handler(req, res) {
     });
   } catch (err) {
     console.error('Handler /api/send-push error:', err);
-    return res.status(500).json({ error: err.message });
+    return res.status(500).json({ error: err?.message || 'Internal Server Error' });
   }
 }
