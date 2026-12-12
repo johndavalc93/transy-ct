@@ -124,6 +124,16 @@ function distanceApprox(lat1, lng1, lat2, lng2) {
   return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
+// Centra una coordenada en el área visible superior (descontando el bottom sheet)
+const centerPointAboveSheet = (map, lat, lng, zoom = 14, animate = true) => {
+  if (!map || !Number.isFinite(Number(lat)) || !Number.isFinite(Number(lng))) return;
+  const targetZoom = zoom ?? map.getZoom();
+  const offsetY = Math.round((window.innerHeight || 700) * 0.24);
+  const targetPoint = map.project([lat, lng], targetZoom).add([0, offsetY]);
+  const offsetLatLng = map.unproject(targetPoint, targetZoom);
+  map.setView(offsetLatLng, targetZoom, { animate });
+};
+
 // ---------------------------------------------------------------------------
 // Diccionario EN / ES
 // ---------------------------------------------------------------------------
@@ -944,10 +954,7 @@ export default function App() {
         animate: true
       });
     } else {
-      mapInstance.current.flyTo([pickupCoords.lat, pickupCoords.lng], 14, {
-        animate: true,
-        duration: 0.75
-      });
+      centerPointAboveSheet(mapInstance.current, pickupCoords.lat, pickupCoords.lng, 14, true);
     }
   };
 
@@ -1186,7 +1193,7 @@ export default function App() {
             applyPickupPinLocation(pos.lat, pos.lng, false);
           });
 
-          mapInstance.current.setView([pickupCoords.lat, pickupCoords.lng], 13);
+          centerPointAboveSheet(mapInstance.current, pickupCoords.lat, pickupCoords.lng, 14, true);
         }
         return;
       }
@@ -2601,7 +2608,7 @@ export default function App() {
               </div>
             ) : (
               <div className="space-y-3">
-                {/* Título estilo Lyft */}
+                {/* Título + cotización */}
                 <div className="flex items-center justify-between gap-2">
                   <h2 className="text-xl font-extrabold text-white tracking-tight">
                     {t.whereToTitle}
@@ -2617,7 +2624,73 @@ export default function App() {
                   )}
                 </div>
 
-                {/* Buscador principal de destino resaltado en azul */}
+                {/* 1. Primero: Ubicación del pasajero / Dirección de recogida */}
+                <div className="relative">
+                  <div className="flex items-center bg-[#05070B] border border-[#1E293B] rounded-2xl px-3.5 py-2.5 focus-within:border-[#3B82F6]">
+                    <MapPin className="w-4 h-4 text-[#3B82F6] mr-2.5 shrink-0" />
+                    <input
+                      type="text"
+                      value={pickupText}
+                      onChange={(e) => searchAddress(e.target.value, 'pickup')}
+                      onBlur={() => {
+                        setTimeout(() => {
+                          setPickupSuggestions([]);
+                          geocodeExactText(pickupText, 'pickup');
+                        }, 180);
+                      }}
+                      placeholder={t.pickupPlaceholder}
+                      className="bg-transparent w-full text-sm text-white placeholder-slate-400 focus:outline-none"
+                    />
+                    {pickupText && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPickupText('');
+                          setHasPickupSelected(false);
+                          setPickupSuggestions([]);
+                        }}
+                        className="text-slate-400 hover:text-white ml-1"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    )}
+                  </div>
+                  {searchingField === 'pickup' && (
+                    <div className="text-[11px] text-slate-400 mt-1 px-1">{t.searchingAddr}</div>
+                  )}
+                  {pickupSuggestions.length > 0 && (
+                    <div className="absolute left-0 right-0 mt-1.5 bg-[#0B1220] border border-[#1E293B] rounded-2xl shadow-2xl z-40 overflow-hidden max-h-48 overflow-y-auto">
+                      {pickupSuggestions.map((item, idx) => (
+                        <button
+                          key={idx}
+                          type="button"
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => {
+                            setPickupText(item.label);
+                            setPickupCoords({ lat: item.lat, lng: item.lng });
+                            setHasPickupSelected(true);
+                            setPickupSuggestions([]);
+                          }}
+                          className="w-full text-left px-3.5 py-2.5 hover:bg-[#1E293B] border-b border-[#1E293B]/60 last:border-0 flex items-start gap-2.5"
+                        >
+                          <MapPin className="w-4 h-4 text-[#3B82F6] shrink-0 mt-0.5" />
+                          <div className="min-w-0">
+                            <div className="text-xs font-semibold text-white truncate">
+                              {item.title}
+                            </div>
+                            {item.subtitle && (
+                              <div className="text-[11px] text-slate-400 truncate">
+                                {item.subtitle}
+                              </div>
+                            )}
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* 2. Después: ¿A dónde vas? (Destino) */}
                 <div className="relative">
                   <div className="flex items-center bg-[#05070B] border-2 border-[#3B82F6] rounded-2xl px-3.5 py-2.5 shadow-lg shadow-blue-950/40">
                     <Search className="w-4 h-4 text-[#60A5FA] mr-2.5 shrink-0" />
@@ -2683,7 +2756,7 @@ export default function App() {
                   )}
                 </div>
 
-                {/* Píldoras rápidas estilo Lyft: Programar / GPS / Mover pin */}
+                {/* Píldoras rápidas: Programar / GPS / Mover pin */}
                 <div className="flex items-center gap-2 overflow-x-auto pb-0.5 no-scrollbar">
                   <button
                     type="button"
@@ -2745,80 +2818,16 @@ export default function App() {
                   </div>
                 )}
 
-                {/* Punto de partida + Nombre */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  <div className="relative">
-                    <div className="flex items-center bg-[#05070B] border border-[#1E293B] rounded-xl px-3 py-2 focus-within:border-[#3B82F6]">
-                      <MapPin className="w-3.5 h-3.5 text-[#3B82F6] mr-2 shrink-0" />
-                      <input
-                        type="text"
-                        value={pickupText}
-                        onChange={(e) => searchAddress(e.target.value, 'pickup')}
-                        onBlur={() => {
-                          setTimeout(() => {
-                            setPickupSuggestions([]);
-                            geocodeExactText(pickupText, 'pickup');
-                          }, 180);
-                        }}
-                        placeholder={t.pickupPlaceholder}
-                        className="bg-transparent w-full text-xs text-white placeholder-slate-500 focus:outline-none"
-                      />
-                      {pickupText && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setPickupText('');
-                            setHasPickupSelected(false);
-                            setPickupSuggestions([]);
-                          }}
-                          className="text-slate-400 hover:text-white ml-1"
-                        >
-                          <X className="w-3.5 h-3.5" />
-                        </button>
-                      )}
-                    </div>
-                    {pickupSuggestions.length > 0 && (
-                      <div className="absolute left-0 right-0 mt-1 bg-[#0B1220] border border-[#1E293B] rounded-xl shadow-2xl z-40 overflow-hidden max-h-44 overflow-y-auto">
-                        {pickupSuggestions.map((item, idx) => (
-                          <button
-                            key={idx}
-                            type="button"
-                            onMouseDown={(e) => e.preventDefault()}
-                            onClick={() => {
-                              setPickupText(item.label);
-                              setPickupCoords({ lat: item.lat, lng: item.lng });
-                              setHasPickupSelected(true);
-                              setPickupSuggestions([]);
-                            }}
-                            className="w-full text-left px-3 py-2 hover:bg-[#1E293B] border-b border-[#1E293B]/60 last:border-0 flex items-start gap-2"
-                          >
-                            <MapPin className="w-3.5 h-3.5 text-[#3B82F6] shrink-0 mt-0.5" />
-                            <div className="min-w-0">
-                              <div className="text-xs font-semibold text-white truncate">
-                                {item.title}
-                              </div>
-                              {item.subtitle && (
-                                <div className="text-[10px] text-slate-400 truncate">
-                                  {item.subtitle}
-                                </div>
-                              )}
-                            </div>
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="flex items-center bg-[#05070B] border border-[#1E293B] rounded-xl px-3 py-2 focus-within:border-[#3B82F6]">
-                    <User className="w-3.5 h-3.5 text-slate-400 mr-2 shrink-0" />
-                    <input
-                      type="text"
-                      value={passengerName}
-                      onChange={(e) => setPassengerName(e.target.value)}
-                      placeholder={t.namePlaceholder}
-                      className="bg-transparent w-full text-xs text-white placeholder-slate-500 focus:outline-none"
-                    />
-                  </div>
+                {/* Nombre del pasajero */}
+                <div className="flex items-center bg-[#05070B] border border-[#1E293B] rounded-xl px-3 py-2 focus-within:border-[#3B82F6]">
+                  <User className="w-3.5 h-3.5 text-slate-400 mr-2 shrink-0" />
+                  <input
+                    type="text"
+                    value={passengerName}
+                    onChange={(e) => setPassengerName(e.target.value)}
+                    placeholder={t.namePlaceholder}
+                    className="bg-transparent w-full text-xs text-white placeholder-slate-500 focus:outline-none"
+                  />
                 </div>
 
                 {/* Selección de tarifa */}
