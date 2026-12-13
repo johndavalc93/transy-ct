@@ -33,6 +33,7 @@ import {
   Search
 } from 'lucide-react';
 import { supabase } from './supabaseClient';
+import RideChatModal from './components/RideChatModal';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 
@@ -236,6 +237,7 @@ const TRANSLATIONS = {
     serviceWord: 'Servicio',
     whenWord: 'Cuándo',
     nowValue: 'Ahora',
+    chatBtn: 'Chat',
     smsBtn: 'SMS',
     whatsappBtn: 'WhatsApp',
     shareTripBtn: 'Compartir viaje en vivo',
@@ -366,6 +368,7 @@ const TRANSLATIONS = {
     serviceWord: 'Service',
     whenWord: 'When',
     nowValue: 'Now',
+    chatBtn: 'Chat',
     smsBtn: 'SMS',
     whatsappBtn: 'WhatsApp',
     shareTripBtn: 'Share live trip',
@@ -436,8 +439,9 @@ export default function App() {
   // Notificaciones Push en segundo plano
   const [passengerPushReady, setPassengerPushReady] = useState(false);
 
-  // Modales: foto del conductor, historial/recibos y calificación/propina
+  // Modales: foto del conductor, chat en vivo, historial/recibos y calificación/propina
   const [expandedDriverModal, setExpandedDriverModal] = useState(false);
+  const [showChatModal, setShowChatModal] = useState(false);
   const [showHistoryModal, setShowHistoryModal] = useState(false);
   const [selectedReceiptRide, setSelectedReceiptRide] = useState(null);
 
@@ -1611,6 +1615,7 @@ export default function App() {
     setPassengerName('');
     setAuthPassword('');
     setAuthConfirmPassword('');
+    setShowChatModal(false);
     setShowHistoryModal(false);
   };
 
@@ -1814,6 +1819,7 @@ export default function App() {
     setLiveLegStats(null);
     setRouteStats(null);
     setExpandedDriverModal(false);
+    setShowChatModal(false);
     setSheetState('compact');
     setPickupText('');
     setDropoffText('');
@@ -2442,14 +2448,38 @@ export default function App() {
                           )}
                         </div>
 
-                        <div className="grid grid-cols-3 gap-2">
+                        <div className="grid grid-cols-2 gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setShowChatModal(true)}
+                            className="bg-[#1D4ED8] hover:bg-[#2563EB] text-white font-bold py-2.5 rounded-xl text-sm flex items-center justify-center gap-1.5 transition"
+                          >
+                            <MessageCircle className="w-4 h-4" />
+                            {t.chatBtn}
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleShareLiveTrip(trackedRide, {
+                                name: assignedName,
+                                vehicle: assignedVehicle,
+                                plate: assignedPlate
+                              })
+                            }
+                            className="bg-[#05070B] hover:bg-[#1E293B] text-slate-200 border border-[#1E293B] font-bold py-2.5 rounded-xl text-sm flex items-center justify-center gap-1.5 transition"
+                          >
+                            <Share2 className="w-4 h-4 text-[#60A5FA]" />
+                            <span className="truncate">{assignedPhone ? 'Share' : t.shareTripBtn}</span>
+                          </button>
+
                           {assignedPhone && (
                             <>
                               <a
                                 href={`sms:${assignedPhone}&body=${encodeURIComponent(outboundMessage)}`}
-                                className="bg-[#1D4ED8] hover:bg-[#2563EB] text-white font-bold py-2.5 rounded-xl text-sm flex items-center justify-center gap-1.5 transition"
+                                className="bg-[#05070B] hover:bg-[#1E293B] text-slate-200 border border-[#1E293B] font-bold py-2.5 rounded-xl text-sm flex items-center justify-center gap-1.5 transition"
                               >
-                                <MessageSquare className="w-4 h-4" />
+                                <MessageSquare className="w-4 h-4 text-[#60A5FA]" />
                                 {t.smsBtn}
                               </a>
                               <a
@@ -2465,22 +2495,6 @@ export default function App() {
                               </a>
                             </>
                           )}
-                          <button
-                            type="button"
-                            onClick={() =>
-                              handleShareLiveTrip(trackedRide, {
-                                name: assignedName,
-                                vehicle: assignedVehicle,
-                                plate: assignedPlate
-                              })
-                            }
-                            className={`bg-[#05070B] hover:bg-[#1E293B] text-slate-200 border border-[#1E293B] font-bold py-2.5 rounded-xl text-sm flex items-center justify-center gap-1.5 transition ${
-                              assignedPhone ? '' : 'col-span-3'
-                            }`}
-                          >
-                            <Share2 className="w-4 h-4 text-[#60A5FA]" />
-                            <span className="truncate">{assignedPhone ? 'Share' : t.shareTripBtn}</span>
-                          </button>
                         </div>
                       </div>
                     );
@@ -2973,6 +2987,19 @@ export default function App() {
           </button>
         </div>
       </nav>
+
+      {/* Modal de chat en vivo con el conductor */}
+      <RideChatModal
+        isOpen={showChatModal && Boolean(trackedRide?.id)}
+        onClose={() => setShowChatModal(false)}
+        supabase={supabase}
+        rideId={trackedRide?.id}
+        senderRole="passenger"
+        senderId={session?.user?.id}
+        otherPartyName={trackedRide?.driver_name || (lang === 'es' ? 'Conductor' : 'Driver')}
+        lang={lang}
+        accentColor="blue"
+      />
 
       {/* Modal ampliado del conductor (fuera del bottom sheet para evitar recortes) */}
       {expandedDriverModal && hasAssignedDriver && (() => {
