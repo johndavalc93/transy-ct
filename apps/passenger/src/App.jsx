@@ -30,7 +30,9 @@ import {
   Bell,
   BellRing,
   RotateCcw,
-  Search
+  Search,
+  Bookmark,
+  Plus
 } from 'lucide-react';
 import { supabase } from './supabaseClient';
 import RideChatModal from './components/RideChatModal';
@@ -203,6 +205,9 @@ const TRANSLATIONS = {
     pickupPlaceholder: 'Tu dirección de recogida...',
     dropoffLabel: 'Destino',
     dropoffPlaceholder: '¿A dónde vas?',
+    savePlaceBtn: 'Guardar',
+    savePlacePrompt: 'Nombre para este lugar (ej. Casa, Trabajo, Aeropuerto):',
+    savedPlaceAdded: 'Lugar guardado en tus favoritos.',
     searchingAddr: 'Buscando sugerencias...',
     quotePendingHint: 'Selecciona una dirección de recogida y destino de la lista para calcular la tarifa.',
     calculatingRoute: 'Calculando ruta y tarifa...',
@@ -252,6 +257,12 @@ const TRANSLATIONS = {
     ratingSavedBadge: '¡Gracias por calificar!',
     bookAnother: 'Pedir otro viaje',
     cancelRide: 'Cancelar solicitud',
+    cancelStripePendingConfirm:
+      'Este viaje fue pagado con Stripe. Al cancelarlo se solicitará un reembolso completo a tu tarjeta. ¿Deseas cancelar?',
+    cancelStripeAssignedConfirm:
+      'Tu conductor ya está asignado. Si cancelas un viaje pagado con Stripe ahora, podría aplicar un cargo de cancelación. ¿Deseas cancelar de todos modos?',
+    refundSuccessNotice:
+      'Viaje cancelado. Tu reembolso de Stripe fue solicitado correctamente.',
     smsTemplate: (name, pickup, dropoff, whenText) =>
       `Hola, soy ${name}. Sobre mi viaje asignado en Transy (${whenText}) desde ${pickup} hasta ${dropoff}.`,
     shareTripText: ({ driverName, vehicle, plate, pickup, dropoff, mapLink }) =>
@@ -334,6 +345,9 @@ const TRANSLATIONS = {
     pickupPlaceholder: 'Your pickup address...',
     dropoffLabel: 'Destination',
     dropoffPlaceholder: 'Where to?',
+    savePlaceBtn: 'Save',
+    savePlacePrompt: 'Name for this place (e.g. Home, Work, Airport):',
+    savedPlaceAdded: 'Saved to your favorites.',
     searchingAddr: 'Searching suggestions...',
     quotePendingHint: 'Select a pickup and destination address from the list to calculate your fare.',
     calculatingRoute: 'Calculating route and fare...',
@@ -383,6 +397,12 @@ const TRANSLATIONS = {
     ratingSavedBadge: 'Thanks for your feedback!',
     bookAnother: 'Book another ride',
     cancelRide: 'Cancel request',
+    cancelStripePendingConfirm:
+      'This ride was paid with Stripe. Cancelling it will request a full refund to your card. Do you want to cancel?',
+    cancelStripeAssignedConfirm:
+      'Your driver is already assigned. Cancelling a Stripe-paid ride now may incur a cancellation fee. Do you still want to cancel?',
+    refundSuccessNotice:
+      'Ride cancelled. Your Stripe refund has been requested.',
     smsTemplate: (name, pickup, dropoff, whenText) =>
       `Hi, I'm ${name}. Regarding my assigned Transy ride (${whenText}) from ${pickup} to ${dropoff}.`,
     shareTripText: ({ driverName, vehicle, plate, pickup, dropoff, mapLink }) =>
@@ -444,6 +464,9 @@ export default function App() {
   const [showChatModal, setShowChatModal] = useState(false);
   const [showHistoryModal, setShowHistoryModal] = useState(false);
   const [selectedReceiptRide, setSelectedReceiptRide] = useState(null);
+
+  // Lugares guardados del pasajero (Casa, Trabajo, Aeropuerto, etc.)
+  const [savedPlaces, setSavedPlaces] = useState([]);
 
   // Estado interactivo del sheet inferior: 'compact' (bajo) o 'expanded' (alto)
   const [sheetState, setSheetState] = useState('compact');
@@ -574,7 +597,7 @@ export default function App() {
   )}:${String(remainingWaitSeconds % 60).padStart(2, '0')}`;
 
   // -------------------------------------------------------------------------
-  // Efectos: Sesión, perfil, Push, PWA, viajes y alertas
+  // Efectos: Sesión, perfil, lugares guardados, Push, PWA, viajes y alertas
   // -------------------------------------------------------------------------
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => {
@@ -593,6 +616,7 @@ export default function App() {
     const user = session?.user;
     if (!user) {
       setPassengerProfile(null);
+      setSavedPlaces([]);
       initialAutoGpsDoneRef.current = false;
       return;
     }
@@ -626,7 +650,54 @@ export default function App() {
         }
       })
       .catch(() => {});
+
+    supabase
+      .from('saved_places')
+      .select('*')
+      .eq('user_id', user.id)
+      .order('created_at', { ascending: true })
+      .then(({ data }) => {
+        if (Array.isArray(data)) setSavedPlaces(data);
+      })
+      .catch(() => {});
   }, [session?.user?.id]);
+
+  const handleSaveCurrentDropoff = async () => {
+    const uid = session?.user?.id;
+    if (!uid || !hasDropoffSelected || !dropoffText.trim()) return;
+    const rawLabel = window.prompt(t.savePlacePrompt, 'Casa');
+    const cleanLabel = String(rawLabel || '').trim();
+    if (!cleanLabel) return;
+
+    const { data, error } = await supabase
+      .from('saved_places')
+      .insert([
+        {
+          user_id: uid,
+          label: cleanLabel,
+          address: dropoffText.trim(),
+          lat: dropoffCoords.lat,
+          lng: dropoffCoords.lng
+        }
+      ])
+      .select()
+      .single();
+
+    if (error) {
+      setDbError(error.message);
+    } else if (data) {
+      setSavedPlaces((prev) => [...prev, data]);
+      setPaymentNotice(t.savedPlaceAdded);
+    }
+  };
+
+  const handleDeleteSavedPlace = async (e, placeId) => {
+    e.stopPropagation();
+    const { error } = await supabase.from('saved_places').delete().eq('id', placeId);
+    if (!error) {
+      setSavedPlaces((prev) => prev.filter((p) => p.id !== placeId));
+    }
+  };
 
   const registerPassengerPush = async (interactive = false) => {
     try {
@@ -1942,10 +2013,50 @@ export default function App() {
   };
 
   const handleCancelRide = async (ride) => {
-    if (ride?.id) {
-      await supabase.from('rides').update({ status: 'cancelled' }).eq('id', ride.id);
-      await fetchRides();
+    if (!ride?.id) {
+      resetRideForm();
+      return;
     }
+
+    const isPaidStripe =
+      ride.payment_status === 'paid' && ride.payment_method === 'stripe';
+
+    if (isPaidStripe) {
+      const confirmMsg =
+        ride.status === 'pending'
+          ? t.cancelStripePendingConfirm
+          : t.cancelStripeAssignedConfirm;
+      if (!window.confirm(confirmMsg)) return;
+    }
+
+    let nextPaymentStatus = ride.payment_status;
+
+    if (isPaidStripe && ride.stripe_session_id) {
+      try {
+        const res = await fetch('/api/refund-ride', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            session_id: ride.stripe_session_id,
+            fee: ride.status === 'pending' ? 0 : 0
+          })
+        });
+        if (res.ok) {
+          nextPaymentStatus = 'refunded';
+          setPaymentNotice(t.refundSuccessNotice);
+        }
+      } catch {}
+    }
+
+    await supabase
+      .from('rides')
+      .update({
+        status: 'cancelled',
+        payment_status: nextPaymentStatus
+      })
+      .eq('id', ride.id);
+
+    await fetchRides();
     resetRideForm();
   };
 
@@ -2817,6 +2928,47 @@ export default function App() {
                   )}
                 </div>
 
+                {/* Lugares guardados (Casa, Trabajo, Aeropuerto, etc.) */}
+                {(savedPlaces.length > 0 || hasDropoffSelected) && (
+                  <div className="flex items-center gap-2 overflow-x-auto pb-0.5 no-scrollbar">
+                    {savedPlaces.map((place) => (
+                      <div
+                        key={place.id}
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => {
+                          setDropoffText(place.address);
+                          setDropoffCoords({ lat: Number(place.lat), lng: Number(place.lng) });
+                          setHasDropoffSelected(true);
+                          setDropoffSuggestions([]);
+                        }}
+                        className="shrink-0 pl-3 pr-2 py-1.5 rounded-full bg-[#05070B] hover:bg-[#1E293B] border border-[#1E293B] text-xs font-bold text-slate-200 flex items-center gap-1.5 cursor-pointer transition"
+                      >
+                        <Bookmark className="w-3 h-3 text-[#60A5FA]" />
+                        <span>{place.label}</span>
+                        <button
+                          type="button"
+                          onClick={(e) => handleDeleteSavedPlace(e, place.id)}
+                          className="text-slate-500 hover:text-rose-400 ml-0.5"
+                          title="Eliminar"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </div>
+                    ))}
+                    {hasDropoffSelected && (
+                      <button
+                        type="button"
+                        onClick={handleSaveCurrentDropoff}
+                        className="shrink-0 px-3 py-1.5 rounded-full bg-[#1D4ED8]/20 hover:bg-[#1D4ED8]/35 border border-[#3B82F6]/40 text-xs font-bold text-blue-300 flex items-center gap-1 transition"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>{t.savePlaceBtn}</span>
+                      </button>
+                    )}
+                  </div>
+                )}
+
                 {/* Píldoras rápidas: Programar / GPS / Mover pin */}
                 <div className="flex items-center gap-2 overflow-x-auto pb-0.5 no-scrollbar">
                   <button
@@ -2856,24 +3008,29 @@ export default function App() {
                   </button>
                 </div>
 
+                {/* Fecha y hora corregidas para móvil */}
                 {isScheduled && (
-                  <div className="grid grid-cols-2 gap-2 bg-[#05070B] border border-[#3B82F6]/40 p-2.5 rounded-2xl">
-                    <div>
-                      <label className="text-xs text-slate-400 mb-0.5 block">{t.dateLabel}</label>
+                  <div className="grid grid-cols-2 gap-2.5 bg-[#05070B] border border-[#3B82F6]/40 p-3 rounded-2xl w-full overflow-hidden">
+                    <div className="min-w-0">
+                      <label className="text-xs text-slate-400 mb-1 block truncate">
+                        {t.dateLabel}
+                      </label>
                       <input
                         type="date"
                         value={scheduledDate}
                         onChange={(e) => setScheduledDate(e.target.value)}
-                        className="w-full bg-[#0B1220] border border-[#1E293B] rounded-lg px-2.5 py-1.5 text-sm text-white focus:border-[#3B82F6] outline-none"
+                        className="w-full min-w-0 max-w-full box-border bg-[#0B1220] border border-[#1E293B] rounded-xl px-2.5 py-2 text-sm text-white focus:border-[#3B82F6] outline-none [color-scheme:dark]"
                       />
                     </div>
-                    <div>
-                      <label className="text-xs text-slate-400 mb-0.5 block">{t.timeLabel}</label>
+                    <div className="min-w-0">
+                      <label className="text-xs text-slate-400 mb-1 block truncate">
+                        {t.timeLabel}
+                      </label>
                       <input
                         type="time"
                         value={scheduledTime}
                         onChange={(e) => setScheduledTime(e.target.value)}
-                        className="w-full bg-[#0B1220] border border-[#1E293B] rounded-lg px-2.5 py-1.5 text-sm text-white focus:border-[#3B82F6] outline-none"
+                        className="w-full min-w-0 max-w-full box-border bg-[#0B1220] border border-[#1E293B] rounded-xl px-2.5 py-2 text-sm text-white focus:border-[#3B82F6] outline-none [color-scheme:dark]"
                       />
                     </div>
                   </div>
@@ -3045,6 +3202,7 @@ export default function App() {
         rideId={trackedRide?.id}
         senderRole="passenger"
         senderId={session?.user?.id}
+        otherPartyId={trackedRide?.driver_id || null}
         otherPartyName={trackedRide?.driver_name || (lang === 'es' ? 'Conductor' : 'Driver')}
         lang={lang}
         accentColor="blue"
