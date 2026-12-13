@@ -513,8 +513,9 @@ export default function App() {
   const [pushReady, setPushReady] = useState(false);
   const [pushNotice, setPushNotice] = useState('');
 
-  // Chat en vivo con el pasajero
+  // Chat en vivo con el pasajero y contador de no leídos
   const [showChatModal, setShowChatModal] = useState(false);
+  const [unreadChatCount, setUnreadChatCount] = useState(0);
 
   // Calificación al pasajero al completar viaje
   const [ratingTargetRide, setRatingTargetRide] = useState(null);
@@ -958,6 +959,7 @@ export default function App() {
     setRides([]);
     setPayouts([]);
     setShowChatModal(false);
+    setUnreadChatCount(0);
     setShowEarningsModal(false);
     setPassword('');
     setConfirmPassword('');
@@ -1242,6 +1244,7 @@ export default function App() {
     lastFittedStageKeyRef.current = '';
     lastBoundsRef.current = null;
     setShowChatModal(false);
+    setUnreadChatCount(0);
     setSheetState('compact');
     setTripMetrics({ pickupLeg: null, tripLeg: null });
     if (routeLayerRef.current) {
@@ -1260,6 +1263,41 @@ export default function App() {
       ['accepted', 'arrived', 'in_progress'].includes(r.status) &&
       (!r.driver_id || r.driver_id === userId)
   );
+
+  // Escuchar mensajes entrantes del pasajero cuando el modal está cerrado
+  useEffect(() => {
+    if (!session?.user?.id || !activeRide?.id) {
+      setUnreadChatCount(0);
+      return;
+    }
+
+    if (showChatModal) {
+      setUnreadChatCount(0);
+    }
+
+    const channel = supabase
+      .channel(`driver-unread-${activeRide.id}`)
+      .on(
+        'postgres_changes',
+        {
+          event: 'INSERT',
+          schema: 'public',
+          table: 'ride_messages',
+          filter: `ride_id=eq.${activeRide.id}`
+        },
+        (payload) => {
+          if (payload?.new?.sender_role === 'passenger' && !showChatModal) {
+            setUnreadChatCount((prev) => prev + 1);
+            playNewRequestTone();
+          }
+        }
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [session?.user?.id, activeRide?.id, showChatModal]);
 
   const activePickupCoords = getPickupCoords(activeRide);
 
@@ -2320,11 +2358,19 @@ export default function App() {
 
                   <button
                     type="button"
-                    onClick={() => setShowChatModal(true)}
-                    className="px-3.5 py-2 rounded-full bg-[#38BDF8] hover:bg-[#7DD3FC] text-[#070A0F] text-xs font-extrabold flex items-center gap-1.5 shrink-0 transition"
+                    onClick={() => {
+                      setUnreadChatCount(0);
+                      setShowChatModal(true);
+                    }}
+                    className="relative px-3.5 py-2 rounded-full bg-[#38BDF8] hover:bg-[#7DD3FC] text-[#070A0F] text-xs font-extrabold flex items-center gap-1.5 shrink-0 transition"
                   >
                     <MessageCircle className="w-4 h-4" />
                     {t.chatBtn}
+                    {unreadChatCount > 0 && (
+                      <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-rose-600 text-white text-[10px] font-black flex items-center justify-center">
+                        {unreadChatCount}
+                      </span>
+                    )}
                   </button>
                 </div>
 
@@ -2589,6 +2635,7 @@ export default function App() {
         rideId={activeRide?.id}
         senderRole="driver"
         senderId={session?.user?.id}
+        otherPartyId={activeRide?.passenger_id || null}
         otherPartyName={activeRide?.passenger_name || t.defaultPassenger}
         lang={lang}
         accentColor="sky"
