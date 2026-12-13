@@ -1479,6 +1479,17 @@ export default function App() {
     });
   };
 
+  const normalizeSearchQuery = (raw) => {
+    return raw
+      .trim()
+      .replace(/\bmcdonals\b/gi, "McDonald's")
+      .replace(/\bmcdonalds\b/gi, "McDonald's")
+      .replace(/\bmcdonald\b/gi, "McDonald's")
+      .replace(/\bstarbuks\b/gi, 'Starbucks')
+      .replace(/\bwallmart\b/gi, 'Walmart')
+      .replace(/\bdunkin\b/gi, "Dunkin'");
+  };
+
   const searchAddress = (query, type) => {
     if (type === 'pickup') {
       setPickupText(query);
@@ -1502,16 +1513,17 @@ export default function App() {
     searchTimerRef.current = setTimeout(async () => {
       try {
         const typedTrimmed = query.trim();
+        const normalizedQuery = normalizeSearchQuery(typedTrimmed);
 
         const [photonRes, nominatimRes] = await Promise.allSettled([
-          queryPhotonFallback(typedTrimmed, typedTrimmed),
-          queryNominatim(typedTrimmed, true)
+          queryPhotonFallback(normalizedQuery, normalizedQuery),
+          queryNominatim(normalizedQuery, true)
         ]);
 
         const photonItems = photonRes.status === 'fulfilled' ? photonRes.value : [];
         const nominatimItems =
           nominatimRes.status === 'fulfilled'
-            ? formatSuggestionsList(nominatimRes.value, typedTrimmed)
+            ? formatSuggestionsList(nominatimRes.value, normalizedQuery)
             : [];
 
         const combined = [...photonItems, ...nominatimItems];
@@ -1525,11 +1537,23 @@ export default function App() {
           if (!exists) unique.push(item);
         }
 
-        unique.sort(
-          (a, b) =>
+        const primaryToken = normalizedQuery
+          .toLowerCase()
+          .split(/\s+/)[0]
+          .replace(/[^a-z0-9]/g, '');
+
+        unique.sort((a, b) => {
+          const aNorm = `${a.title} ${a.subtitle}`.toLowerCase().replace(/[^a-z0-9]/g, '');
+          const bNorm = `${b.title} ${b.subtitle}`.toLowerCase().replace(/[^a-z0-9]/g, '');
+          const aMatch = primaryToken.length >= 3 && aNorm.includes(primaryToken);
+          const bMatch = primaryToken.length >= 3 && bNorm.includes(primaryToken);
+          if (aMatch && !bMatch) return -1;
+          if (!aMatch && bMatch) return 1;
+          return (
             distanceApprox(pickupCoords.lat, pickupCoords.lng, a.lat, a.lng) -
             distanceApprox(pickupCoords.lat, pickupCoords.lng, b.lat, b.lng)
-        );
+          );
+        });
 
         const finalList = unique.slice(0, 8);
         if (type === 'pickup') setPickupSuggestions(finalList);
