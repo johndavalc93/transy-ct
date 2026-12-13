@@ -124,16 +124,15 @@ const DRIVER_TEXT = {
     pushIosHint: 'En iPhone, primero agrega esta app a tu Pantalla de Inicio para recibir notificaciones.',
     pushMissingKey: 'Falta VITE_VAPID_PUBLIC_KEY en Vercel para suscribir este dispositivo.',
     myProfileTitle: 'Perfil y Vehículo',
-    payoutMethodsSection: 'Métodos de cobro',
-    payoutMethodsHint: 'Por seguridad, ingresa solo los últimos 4 dígitos.',
-    payoutMethodMissing: 'Sin método de cobro',
-    configurePayoutBtn: 'Configurar',
-    bankNamePlaceholder: 'Banco (ej. Chase)',
-    bankLast4Placeholder: 'Últimos 4',
-    cardBrandPlaceholder: 'Marca (ej. Visa)',
-    cardLast4Placeholder: 'Últimos 4',
-    noSavedCardWarning: 'Primero agrega tu tarjeta de débito en tu Perfil.',
-    noSavedBankWarning: 'Primero agrega tu cuenta bancaria en tu Perfil.',
+    payoutMethodsSection: 'Cobros reales con Stripe Connect',
+    payoutMethodsHint: 'Conecta tu cuenta bancaria o tarjeta de débito de forma segura en Stripe.',
+    connectStripeBtn: 'Conectar cuenta en Stripe',
+    manageStripeBtn: 'Gestionar / Actualizar en Stripe',
+    connectingStripe: 'Abriendo Stripe...',
+    stripeConnectedBadge: 'Stripe Connect activo',
+    stripeNotConnectedWarning: 'Primero conecta tu cuenta bancaria o tarjeta en Stripe desde tu Perfil.',
+    payoutMethodMissing: 'Stripe no conectado',
+    configurePayoutBtn: 'Conectar',
     feeBreakdownLabel: 'Comisión por retiro',
     netReceiveLabel: 'Recibirás',
     requestedLabel: 'Monto solicitado',
@@ -186,11 +185,11 @@ const DRIVER_TEXT = {
     tabMonth: 'Mes',
     availableBalanceLabel: 'Saldo disponible para retiro',
     tripsInPeriod: (count) => `${count} viajes completados`,
-    destinationTypeLabel: 'Enviar a',
-    debitCardOption: 'Tarjeta de débito',
-    bankAccountOption: 'Cuenta bancaria',
+    destinationTypeLabel: 'Método de retiro',
+    debitCardOption: 'Instantáneo (Débito)',
+    bankAccountOption: 'Estándar (Banco)',
     payoutAmountLabel: 'Monto a enviar ($)',
-    instantArrivalNote: 'Modo prueba: registra el retiro y actualiza tu saldo disponible.',
+    instantArrivalNote: 'Los retiros reales se procesan de forma segura a través de Stripe Connect.',
     sendingPayout: 'Enviando...',
     sendNowBtn: 'Enviar Ahora',
     payoutSuccessMsg: (amt, net, fee) =>
@@ -254,16 +253,15 @@ const DRIVER_TEXT = {
     pushIosHint: 'On iPhone, add this app to your Home Screen first to enable push notifications.',
     pushMissingKey: 'Missing VITE_VAPID_PUBLIC_KEY in Vercel to subscribe this device.',
     myProfileTitle: 'Profile & Vehicle',
-    payoutMethodsSection: 'Payout methods',
-    payoutMethodsHint: 'For security, enter only the last 4 digits.',
-    payoutMethodMissing: 'No payout method',
-    configurePayoutBtn: 'Set up',
-    bankNamePlaceholder: 'Bank (e.g. Chase)',
-    bankLast4Placeholder: 'Last 4',
-    cardBrandPlaceholder: 'Brand (e.g. Visa)',
-    cardLast4Placeholder: 'Last 4',
-    noSavedCardWarning: 'Please add your debit card in your Profile first.',
-    noSavedBankWarning: 'Please add your bank account in your Profile first.',
+    payoutMethodsSection: 'Real payouts via Stripe Connect',
+    payoutMethodsHint: 'Securely connect your bank account or debit card on Stripe.',
+    connectStripeBtn: 'Connect Stripe Account',
+    manageStripeBtn: 'Manage / Update on Stripe',
+    connectingStripe: 'Opening Stripe...',
+    stripeConnectedBadge: 'Stripe Connect active',
+    stripeNotConnectedWarning: 'Please connect your bank or debit card on Stripe in your Profile first.',
+    payoutMethodMissing: 'Stripe not connected',
+    configurePayoutBtn: 'Connect',
     feeBreakdownLabel: 'Cash-out fee',
     netReceiveLabel: 'You receive',
     requestedLabel: 'Requested amount',
@@ -316,11 +314,11 @@ const DRIVER_TEXT = {
     tabMonth: 'Month',
     availableBalanceLabel: 'Available to cash out',
     tripsInPeriod: (count) => `${count} completed trips`,
-    destinationTypeLabel: 'Send to',
-    debitCardOption: 'Debit card',
-    bankAccountOption: 'Bank account',
+    destinationTypeLabel: 'Payout method',
+    debitCardOption: 'Instant (Debit)',
+    bankAccountOption: 'Standard (Bank)',
     payoutAmountLabel: 'Amount to send ($)',
-    instantArrivalNote: 'Test mode: records the payout and updates your available balance.',
+    instantArrivalNote: 'Real payouts are securely processed through Stripe Connect.',
     sendingPayout: 'Sending...',
     sendNowBtn: 'Cash Out Now',
     payoutSuccessMsg: (amt, net, fee) =>
@@ -540,6 +538,7 @@ export default function App() {
   const [editCountry, setEditCountry] = useState('1');
   const [editLocalPhone, setEditLocalPhone] = useState('');
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const [connectingStripe, setConnectingStripe] = useState(false);
 
   // Notificaciones Push en segundo plano
   const [pushReady, setPushReady] = useState(false);
@@ -909,7 +908,7 @@ export default function App() {
   }, [sheetState]);
 
   // -------------------------------------------------------------------------
-  // Acciones de perfil, fotos, ganancias y estado de viaje
+  // Acciones de perfil, fotos, Stripe Connect, ganancias y estado de viaje
   // -------------------------------------------------------------------------
   const uploadDriverAsset = async (uid, file, prefix) => {
     const { blob, ext, contentType } = await prepareImageBlob(file);
@@ -930,6 +929,41 @@ export default function App() {
       .getPublicUrl(filePath);
 
     return publicData.publicUrl;
+  };
+
+  const handleConnectStripe = async () => {
+    if (!session?.user?.id) return;
+    setConnectingStripe(true);
+    setDbError(null);
+
+    try {
+      const res = await fetch('/api/create-connect-account', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          driver_id: session.user.id,
+          email: driverProfile?.email || session.user.email || '',
+          return_url: window.location.origin
+        })
+      });
+
+      const data = await res.json();
+      if (!res.ok || !data?.url) {
+        throw new Error(data?.error || 'No se pudo iniciar la conexión con Stripe.');
+      }
+
+      if (data.stripe_account_id) {
+        setDriverProfile((prev) =>
+          prev ? { ...prev, stripe_account_id: data.stripe_account_id } : prev
+        );
+      }
+
+      window.location.href = data.url;
+    } catch (err) {
+      setDbError(err?.message || 'Error conectando con Stripe.');
+    } finally {
+      setConnectingStripe(false);
+    }
   };
 
   const handleAuthSubmit = async (e) => {
@@ -1057,12 +1091,6 @@ export default function App() {
     if (!session?.user || !driverProfile) return;
 
     const fullPhone = formatFullPhone(editLocalPhone, editCountry);
-    const cleanBankLast4 = String(driverProfile.payout_bank_last4 || '')
-      .replace(/\D/g, '')
-      .slice(-4);
-    const cleanCardLast4 = String(driverProfile.payout_card_last4 || '')
-      .replace(/\D/g, '')
-      .slice(-4);
 
     const { data, error } = await supabase
       .from('drivers')
@@ -1070,11 +1098,7 @@ export default function App() {
         full_name: driverProfile.full_name,
         phone: fullPhone,
         vehicle: driverProfile.vehicle,
-        plate: (driverProfile.plate || '').toUpperCase(),
-        payout_bank_name: (driverProfile.payout_bank_name || '').trim() || null,
-        payout_bank_last4: cleanBankLast4 || null,
-        payout_card_brand: (driverProfile.payout_card_brand || '').trim() || null,
-        payout_card_last4: cleanCardLast4 || null
+        plate: (driverProfile.plate || '').toUpperCase()
       })
       .eq('id', session.user.id)
       .select()
@@ -1167,31 +1191,15 @@ export default function App() {
     payoutDestinationType === 'debit_card' ? INSTANT_DEBIT_FEE : BANK_PAYOUT_FEE;
   const parsedPayoutAmount = +(Number(payoutAmount) || 0).toFixed(2);
   const netPayoutAmount = Math.max(0, +(parsedPayoutAmount - activePayoutFee).toFixed(2));
-
-  const savedPayoutSummary = driverProfile?.payout_card_last4
-    ? `${driverProfile.payout_card_brand || 'Card'} ••${driverProfile.payout_card_last4}`
-    : driverProfile?.payout_bank_last4
-    ? `${driverProfile.payout_bank_name || 'Bank'} ••${driverProfile.payout_bank_last4}`
-    : null;
+  const hasStripeConnected = Boolean(driverProfile?.stripe_account_id);
 
   const handleInstantCashout = async (e) => {
     e.preventDefault();
     setPayoutError('');
     setPayoutMessage('');
 
-    if (
-      payoutDestinationType === 'debit_card' &&
-      !driverProfile?.payout_card_last4
-    ) {
-      setPayoutError(t.noSavedCardWarning);
-      return;
-    }
-
-    if (
-      payoutDestinationType === 'bank_account' &&
-      !driverProfile?.payout_bank_last4
-    ) {
-      setPayoutError(t.noSavedBankWarning);
+    if (!hasStripeConnected) {
+      setPayoutError(t.stripeNotConnectedWarning);
       return;
     }
 
@@ -1204,8 +1212,26 @@ export default function App() {
       return;
     }
 
+    const payoutMethod = payoutDestinationType === 'debit_card' ? 'instant' : 'standard';
     setSendingPayout(true);
+
     try {
+      const res = await fetch('/api/cashout', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          driver_id: session.user.id,
+          amount: parsedPayoutAmount,
+          fee: activePayoutFee,
+          method: payoutMethod
+        })
+      });
+
+      const cashoutData = await res.json();
+      if (!res.ok) {
+        throw new Error(cashoutData?.error || 'No se pudo procesar el retiro en Stripe.');
+      }
+
       const { data: inserted, error } = await supabase
         .from('driver_payouts')
         .insert([
@@ -1215,7 +1241,7 @@ export default function App() {
             fee: activePayoutFee,
             net_amount: netPayoutAmount,
             destination_type: payoutDestinationType,
-            method: payoutDestinationType === 'debit_card' ? 'instant' : 'standard',
+            method: payoutMethod,
             status: 'paid'
           }
         ])
@@ -1231,7 +1257,7 @@ export default function App() {
         fee: activePayoutFee,
         net_amount: netPayoutAmount,
         destination_type: payoutDestinationType,
-        method: payoutDestinationType === 'debit_card' ? 'instant' : 'standard',
+        method: payoutMethod,
         status: 'paid',
         created_at: new Date().toISOString()
       };
@@ -1242,7 +1268,7 @@ export default function App() {
         t.payoutSuccessMsg(parsedPayoutAmount, netPayoutAmount, activePayoutFee)
       );
     } catch (err) {
-      setPayoutError(err.message || 'No se pudo registrar el retiro.');
+      setPayoutError(err.message || 'No se pudo procesar el retiro.');
     } finally {
       setSendingPayout(false);
     }
@@ -2707,10 +2733,10 @@ export default function App() {
                     <div className="flex items-center gap-2 mt-0.5 flex-wrap">
                       <span className="text-xs text-[#7DD3FC]">{gpsStatus}</span>
                       <span className="text-slate-600">•</span>
-                      {savedPayoutSummary ? (
-                        <span className="text-xs text-slate-300 font-medium inline-flex items-center gap-1">
-                          <Wallet className="w-3 h-3 text-[#38BDF8]" />
-                          {savedPayoutSummary}
+                      {hasStripeConnected ? (
+                        <span className="text-xs text-emerald-300 font-medium inline-flex items-center gap-1">
+                          <CheckCircle2 className="w-3 h-3" />
+                          {t.stripeConnectedBadge}
                         </span>
                       ) : (
                         <button
@@ -2893,62 +2919,33 @@ export default function App() {
               />
             </div>
 
-            {/* Métodos de cobro (Banco + Tarjeta de débito) */}
+            {/* Stripe Connect Express (Banco y Tarjeta de débito reales) */}
             <div className="border-t border-[#1F2D42] pt-3 space-y-2.5">
               <div>
-                <h3 className="text-sm font-bold text-[#7DD3FC]">{t.payoutMethodsSection}</h3>
-                <p className="text-xs text-slate-400">{t.payoutMethodsHint}</p>
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-sm font-bold text-[#7DD3FC]">{t.payoutMethodsSection}</h3>
+                  {hasStripeConnected && (
+                    <span className="text-[11px] font-bold text-emerald-300 bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 rounded-full">
+                      {t.stripeConnectedBadge}
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs text-slate-400 mt-0.5">{t.payoutMethodsHint}</p>
               </div>
 
-              <div className="grid grid-cols-3 gap-2">
-                <input
-                  type="text"
-                  value={driverProfile.payout_bank_name || ''}
-                  onChange={(e) =>
-                    setDriverProfile({ ...driverProfile, payout_bank_name: e.target.value })
-                  }
-                  placeholder={t.bankNamePlaceholder}
-                  className="col-span-2 bg-[#070A0F] border border-[#1F2D42] rounded-xl px-3 py-2 text-sm text-white"
-                />
-                <input
-                  type="text"
-                  maxLength={4}
-                  value={driverProfile.payout_bank_last4 || ''}
-                  onChange={(e) =>
-                    setDriverProfile({
-                      ...driverProfile,
-                      payout_bank_last4: e.target.value.replace(/\D/g, '').slice(0, 4)
-                    })
-                  }
-                  placeholder={t.bankLast4Placeholder}
-                  className="bg-[#070A0F] border border-[#1F2D42] rounded-xl px-3 py-2 text-sm text-white text-center"
-                />
-              </div>
-
-              <div className="grid grid-cols-3 gap-2">
-                <input
-                  type="text"
-                  value={driverProfile.payout_card_brand || ''}
-                  onChange={(e) =>
-                    setDriverProfile({ ...driverProfile, payout_card_brand: e.target.value })
-                  }
-                  placeholder={t.cardBrandPlaceholder}
-                  className="col-span-2 bg-[#070A0F] border border-[#1F2D42] rounded-xl px-3 py-2 text-sm text-white"
-                />
-                <input
-                  type="text"
-                  maxLength={4}
-                  value={driverProfile.payout_card_last4 || ''}
-                  onChange={(e) =>
-                    setDriverProfile({
-                      ...driverProfile,
-                      payout_card_last4: e.target.value.replace(/\D/g, '').slice(0, 4)
-                    })
-                  }
-                  placeholder={t.cardLast4Placeholder}
-                  className="bg-[#070A0F] border border-[#1F2D42] rounded-xl px-3 py-2 text-sm text-white text-center"
-                />
-              </div>
+              <button
+                type="button"
+                disabled={connectingStripe}
+                onClick={handleConnectStripe}
+                className="w-full py-3 px-4 rounded-2xl bg-[#635BFF] hover:bg-[#7A73FF] disabled:opacity-50 text-white font-bold text-sm flex items-center justify-center gap-2 transition shadow-lg"
+              >
+                <Wallet className="w-4 h-4" />
+                {connectingStripe
+                  ? t.connectingStripe
+                  : hasStripeConnected
+                  ? t.manageStripeBtn
+                  : t.connectStripeBtn}
+              </button>
             </div>
 
             <div className="flex justify-end gap-2 pt-1">
@@ -3142,9 +3139,7 @@ export default function App() {
                       {t.debitCardOption}
                     </div>
                     <span className="text-[10px] opacity-80">
-                      {driverProfile?.payout_card_last4
-                        ? `${driverProfile.payout_card_brand || 'Card'} ••${driverProfile.payout_card_last4}`
-                        : `Fee $${INSTANT_DEBIT_FEE.toFixed(2)}`}
+                      Fee ${INSTANT_DEBIT_FEE.toFixed(2)}
                     </span>
                   </button>
                   <button
@@ -3161,9 +3156,7 @@ export default function App() {
                       {t.bankAccountOption}
                     </div>
                     <span className="text-[10px] opacity-80">
-                      {driverProfile?.payout_bank_last4
-                        ? `${driverProfile.payout_bank_name || 'Bank'} ••${driverProfile.payout_bank_last4}`
-                        : `Fee $${BANK_PAYOUT_FEE.toFixed(2)}`}
+                      Fee ${BANK_PAYOUT_FEE.toFixed(2)}
                     </span>
                   </button>
                 </div>
