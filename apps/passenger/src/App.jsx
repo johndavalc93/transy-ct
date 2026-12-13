@@ -204,7 +204,7 @@ const TRANSLATIONS = {
     dropoffLabel: 'Destino',
     dropoffPlaceholder: '¿A dónde vas?',
     searchingAddr: 'Buscando sugerencias...',
-    quotePendingHint: 'Ingresa tu nombre, recogida y destino para calcular la tarifa.',
+    quotePendingHint: 'Selecciona una dirección de recogida y destino de la lista para calcular la tarifa.',
     calculatingRoute: 'Calculando ruta y tarifa...',
     paymentMethodLabel: 'Método de pago',
     payOnlineOption: 'Tarjeta / Apple Pay',
@@ -335,7 +335,7 @@ const TRANSLATIONS = {
     dropoffLabel: 'Destination',
     dropoffPlaceholder: 'Where to?',
     searchingAddr: 'Searching suggestions...',
-    quotePendingHint: 'Enter your name, pickup, and destination to calculate your fare.',
+    quotePendingHint: 'Select a pickup and destination address from the list to calculate your fare.',
     calculatingRoute: 'Calculating route and fare...',
     paymentMethodLabel: 'Payment method',
     payOnlineOption: 'Card / Apple Pay',
@@ -715,8 +715,8 @@ export default function App() {
   }, [rides, session?.user?.id, passengerProfile?.full_name, passengerName]);
 
   const hasValidName = Boolean(passengerName.trim());
-  const hasValidPickup = hasPickupSelected || Boolean(pickupText.trim());
-  const hasValidDropoff = hasDropoffSelected || Boolean(dropoffText.trim());
+  const hasValidPickup = hasPickupSelected;
+  const hasValidDropoff = hasDropoffSelected;
   const hasAllTripInputs = hasValidName && hasValidPickup && hasValidDropoff;
   const hasCalculatedQuote = Boolean(
     hasAllTripInputs &&
@@ -1308,8 +1308,6 @@ export default function App() {
     session?.user?.id,
     pickupCoords,
     dropoffCoords,
-    pickupText,
-    dropoffText,
     hasPickupSelected,
     hasDropoffSelected,
     hasValidPickup,
@@ -1321,7 +1319,7 @@ export default function App() {
   ]);
 
   // -------------------------------------------------------------------------
-  // Geocodificación y autocompletado de direcciones
+  // Geocodificación y autocompletado rápido de direcciones (Photon + Nominatim)
   // -------------------------------------------------------------------------
   const buildViewbox = () => {
     const centerLat = pickupCoords.lat || 41.3839;
@@ -1350,7 +1348,7 @@ export default function App() {
     try {
       const centerLat = pickupCoords.lat || 41.3839;
       const centerLng = pickupCoords.lng || -72.9026;
-      const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&lat=${centerLat}&lon=${centerLng}&limit=8`;
+      const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&lat=${centerLat}&lon=${centerLng}&limit=10&lang=en`;
       const res = await fetch(url);
       if (!res.ok) return [];
       const data = await res.json();
@@ -1371,20 +1369,19 @@ export default function App() {
             [props.housenumber, props.street].filter(Boolean).join(' ') ||
             props.city ||
             typedTrimmed;
-          const area = [props.city || props.county, props.state].filter(Boolean).join(', ');
-          const hasUserNumber = /^\d+/.test(typedTrimmed);
-          const userPrefix = hasUserNumber ? typedTrimmed.split(/\s+/)[0] : '';
-          const startsWithNum = /^\d+/.test(baseStreet);
-          const finalStreet =
-            hasUserNumber && !startsWithNum ? `${userPrefix} ${baseStreet}` : baseStreet;
+          const streetLine = [props.housenumber, props.street].filter(Boolean).join(' ');
+          const cityState = [props.city || props.county, props.state].filter(Boolean).join(', ');
+          const subtitle = [streetLine && streetLine !== baseStreet ? streetLine : null, cityState]
+            .filter(Boolean)
+            .join(' • ');
           const fullLabel =
-            area && !finalStreet.toLowerCase().includes(area.toLowerCase())
-              ? `${finalStreet}, ${area}`
-              : finalStreet;
+            cityState && !baseStreet.toLowerCase().includes(cityState.toLowerCase())
+              ? `${baseStreet}, ${cityState}`
+              : baseStreet;
 
           return {
-            title: finalStreet,
-            subtitle: area || 'United States',
+            title: baseStreet,
+            subtitle: subtitle || 'United States',
             label: fullLabel,
             lat,
             lng
@@ -1485,15 +1482,16 @@ export default function App() {
   const searchAddress = (query, type) => {
     if (type === 'pickup') {
       setPickupText(query);
-      if (!query.trim()) setHasPickupSelected(false);
+      setHasPickupSelected(false);
     } else {
       setDropoffText(query);
-      if (!query.trim()) setHasDropoffSelected(false);
+      setHasDropoffSelected(false);
+      setRouteStats(null);
     }
 
     if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
 
-    if (query.trim().length < 3) {
+    if (query.trim().length < 2) {
       type === 'pickup' ? setPickupSuggestions([]) : setDropoffSuggestions([]);
       setSearchingField(null);
       return;
@@ -1504,32 +1502,45 @@ export default function App() {
     searchTimerRef.current = setTimeout(async () => {
       try {
         const typedTrimmed = query.trim();
-        let results = await queryNominatim(typedTrimmed, true);
 
-        if (results.length === 0) {
-          const withoutNum = typedTrimmed.replace(/^\d+\s+/, '').trim();
-          const fallbackQuery =
-            withoutNum.length >= 3 && withoutNum !== typedTrimmed
-              ? `${withoutNum}, CT`
-              : `${typedTrimmed}, CT`;
-          results = await queryNominatim(fallbackQuery, true);
+        const [photonRes, nominatimRes] = await Promise.allSettled([
+          queryPhotonFallback(typedTrimmed, typedTrimmed),
+          queryNominatim(typedTrimmed, true)
+        ]);
+
+        const photonItems = photonRes.status === 'fulfilled' ? photonRes.value : [];
+        const nominatimItems =
+          nominatimRes.status === 'fulfilled'
+            ? formatSuggestionsList(nominatimRes.value, typedTrimmed)
+            : [];
+
+        const combined = [...photonItems, ...nominatimItems];
+        const unique = [];
+        for (const item of combined) {
+          const exists = unique.some(
+            (u) =>
+              u.label.toLowerCase() === item.label.toLowerCase() ||
+              distanceApprox(u.lat, u.lng, item.lat, item.lng) < 0.05
+          );
+          if (!exists) unique.push(item);
         }
 
-        let formatted = formatSuggestionsList(results, typedTrimmed);
+        unique.sort(
+          (a, b) =>
+            distanceApprox(pickupCoords.lat, pickupCoords.lng, a.lat, a.lng) -
+            distanceApprox(pickupCoords.lat, pickupCoords.lng, b.lat, b.lng)
+        );
 
-        if (formatted.length === 0) {
-          formatted = await queryPhotonFallback(`${typedTrimmed}, CT`, typedTrimmed);
-        }
-
-        if (type === 'pickup') setPickupSuggestions(formatted);
-        else setDropoffSuggestions(formatted);
+        const finalList = unique.slice(0, 8);
+        if (type === 'pickup') setPickupSuggestions(finalList);
+        else setDropoffSuggestions(finalList);
       } catch {
         if (type === 'pickup') setPickupSuggestions([]);
         else setDropoffSuggestions([]);
       } finally {
         setSearchingField(null);
       }
-    }, 450);
+    }, 220);
   };
 
   // -------------------------------------------------------------------------
@@ -2647,7 +2658,6 @@ export default function App() {
                       onBlur={() => {
                         setTimeout(() => {
                           setPickupSuggestions([]);
-                          geocodeExactText(pickupText, 'pickup');
                         }, 180);
                       }}
                       placeholder={t.pickupPlaceholder}
@@ -2713,7 +2723,6 @@ export default function App() {
                       onBlur={() => {
                         setTimeout(() => {
                           setDropoffSuggestions([]);
-                          geocodeExactText(dropoffText, 'dropoff');
                         }, 180);
                       }}
                       placeholder={t.dropoffPlaceholder}
