@@ -69,6 +69,24 @@ const COUNTRY_CODES = [
   { code: '34', label: '🇪🇸 +34 (ESP)' }
 ];
 
+// Icono SVG de vehículo estilizado para la posición en vivo del conductor
+const carMarkerIcon = L.divIcon({
+  className: '',
+  html: `
+    <div style="width:36px;height:36px;display:flex;align-items:center;justify-content:center;filter:drop-shadow(0 4px 10px rgba(56,189,248,0.65));">
+      <svg viewBox="0 0 64 64" width="32" height="32" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <rect x="18" y="8" width="28" height="48" rx="10" fill="#0E1626" stroke="#38BDF8" stroke-width="3.5"/>
+        <rect x="22" y="18" width="20" height="12" rx="4" fill="#38BDF8" fill-opacity="0.35"/>
+        <rect x="22" y="37" width="20" height="9" rx="3" fill="#38BDF8" fill-opacity="0.2"/>
+        <circle cx="24" cy="11" r="2.2" fill="#E0F2FE"/>
+        <circle cx="40" cy="11" r="2.2" fill="#E0F2FE"/>
+      </svg>
+    </div>
+  `,
+  iconSize: [36, 36],
+  iconAnchor: [18, 18],
+});
+
 // ---------------------------------------------------------------------------
 // Diccionario EN / ES
 // ---------------------------------------------------------------------------
@@ -1388,7 +1406,7 @@ export default function App() {
   };
 
   // -------------------------------------------------------------------------
-  // Mapa, rutas OSRM, llegada automática GPS, cronómetro y sincronización
+  // Mapa (CartoDB Dark Matter), rutas OSRM, llegada automática GPS y cronómetro
   // -------------------------------------------------------------------------
   const activeRide = rides.find(
     (r) =>
@@ -1557,19 +1575,17 @@ export default function App() {
         attributionControl: false,
       }).setView(driverCoords, 14);
 
+      // CartoDB Dark Matter con nombres de calles, avenidas y barrios
       L.tileLayer(
-        'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',
-        { maxZoom: 16 }
+        'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
+        {
+          subdomains: 'abcd',
+          maxZoom: 20,
+          attribution: '&copy; OpenStreetMap &copy; CARTO'
+        }
       ).addTo(mapInstanceRef.current);
 
-      const pulseIcon = L.divIcon({
-        className: '',
-        html: '<div style="position:relative;width:28px;height:28px;display:flex;align-items:center;justify-content:center;"><span style="position:absolute;inset:0;border-radius:9999px;background:rgba(56,189,248,0.35);animation:ping 1.6s cubic-bezier(0,0,0.2,1) infinite;"></span><span style="width:14px;height:14px;border-radius:9999px;background:#38BDF8;border:2.5px solid #ffffff;box-shadow:0 0 12px rgba(56,189,248,0.9);"></span></div>',
-        iconSize: [28, 28],
-        iconAnchor: [14, 14],
-      });
-
-      driverMarkerRef.current = L.marker(driverCoords, { icon: pulseIcon })
+      driverMarkerRef.current = L.marker(driverCoords, { icon: carMarkerIcon })
         .bindPopup(t.myLivePosPopup)
         .addTo(mapInstanceRef.current);
 
