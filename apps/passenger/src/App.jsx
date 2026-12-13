@@ -1511,24 +1511,40 @@ export default function App() {
     setSearchingField(type);
 
     searchTimerRef.current = setTimeout(async () => {
-      try {
-        const typedTrimmed = query.trim();
-        const normalizedQuery = normalizeSearchQuery(typedTrimmed);
+      const typedTrimmed = query.trim();
+      const normalizedQuery = normalizeSearchQuery(typedTrimmed);
 
-        const [photonRes, nominatimRes] = await Promise.allSettled([
-          queryPhotonFallback(normalizedQuery, normalizedQuery),
-          queryNominatim(normalizedQuery, true)
+      // Timeout corto para que nunca se quede pegado esperando
+      const withTimeout = (promise, ms = 2500) =>
+        Promise.race([
+          promise,
+          new Promise((resolve) => setTimeout(() => resolve([]), ms))
         ]);
 
-        const photonItems = photonRes.status === 'fulfilled' ? photonRes.value : [];
-        const nominatimItems =
-          nominatimRes.status === 'fulfilled'
-            ? formatSuggestionsList(nominatimRes.value, normalizedQuery)
-            : [];
+      try {
+        // 1. Photon primero (mucho más rápido para autocompletar negocios y calles)
+        const photonItems = await withTimeout(
+          queryPhotonFallback(normalizedQuery, normalizedQuery),
+          2500
+        );
 
-        const combined = [...photonItems, ...nominatimItems];
+        let finalItems = Array.isArray(photonItems) ? photonItems : [];
+
+        // 2. Solo si Photon devolvió pocos resultados, consulta Nominatim con timeout corto
+        if (finalItems.length < 3) {
+          const nominatimRaw = await withTimeout(
+            queryNominatim(normalizedQuery, true),
+            2500
+          );
+          const nominatimItems = Array.isArray(nominatimRaw)
+            ? formatSuggestionsList(nominatimRaw, normalizedQuery)
+            : [];
+          finalItems = [...finalItems, ...nominatimItems];
+        }
+
+        // Eliminar duplicados cercanos
         const unique = [];
-        for (const item of combined) {
+        for (const item of finalItems) {
           const exists = unique.some(
             (u) =>
               u.label.toLowerCase() === item.label.toLowerCase() ||
@@ -1564,7 +1580,7 @@ export default function App() {
       } finally {
         setSearchingField(null);
       }
-    }, 220);
+    }, 250);
   };
 
   // -------------------------------------------------------------------------
