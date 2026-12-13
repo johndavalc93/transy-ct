@@ -70,6 +70,24 @@ const COUNTRY_CODES = [
   { code: '34', label: '🇪🇸 +34 (ESP)' }
 ];
 
+// Icono SVG de vehículo estilizado para la posición en vivo del conductor
+const carMarkerIcon = L.divIcon({
+  className: '',
+  html: `
+    <div style="width:36px;height:36px;display:flex;align-items:center;justify-content:center;filter:drop-shadow(0 4px 10px rgba(56,189,248,0.65));">
+      <svg viewBox="0 0 64 64" width="32" height="32" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <rect x="18" y="8" width="28" height="48" rx="10" fill="#0B1220" stroke="#38BDF8" stroke-width="3.5"/>
+        <rect x="22" y="18" width="20" height="12" rx="4" fill="#38BDF8" fill-opacity="0.35"/>
+        <rect x="22" y="37" width="20" height="9" rx="3" fill="#38BDF8" fill-opacity="0.2"/>
+        <circle cx="24" cy="11" r="2.2" fill="#E0F2FE"/>
+        <circle cx="40" cy="11" r="2.2" fill="#E0F2FE"/>
+      </svg>
+    </div>
+  `,
+  iconSize: [36, 36],
+  iconAnchor: [18, 18],
+});
+
 function urlBase64ToUint8Array(base64String) {
   const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
   const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
@@ -1028,7 +1046,7 @@ export default function App() {
   }, []);
 
   // -------------------------------------------------------------------------
-  // Mapa, rutas OSRM y ubicación GPS automática
+  // Mapa (CartoDB Dark Matter), rutas OSRM y ubicación GPS automática
   // -------------------------------------------------------------------------
   const applyPickupPinLocation = async (lat, lng, fillIfEmpty = false) => {
     setPickupCoords({ lat, lng });
@@ -1058,7 +1076,7 @@ export default function App() {
     if (lastBoundsRef.current) {
       mapInstance.current.fitBounds(lastBoundsRef.current, {
         paddingTopLeft: [40, 120],
-        paddingBottomRight: [40, 280],
+        paddingBottomRight: [40, 320],
         maxZoom: 15,
         animate: true
       });
@@ -1126,11 +1144,17 @@ export default function App() {
 
     const map = L.map(mapRef.current, { zoomControl: false, attributionControl: false }).setView(
       [pickupCoords.lat, pickupCoords.lng],
-      13
+      14
     );
+
+    // CartoDB Dark Matter con nombres de calles, avenidas y zonas
     L.tileLayer(
-      'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',
-      { maxZoom: 16 }
+      'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
+      {
+        subdomains: 'abcd',
+        maxZoom: 20,
+        attribution: '&copy; OpenStreetMap &copy; CARTO'
+      }
     ).addTo(map);
 
     map.on('click', (e) => {
@@ -1162,13 +1186,6 @@ export default function App() {
       html: '<div style="width:16px;height:16px;border-radius:4px;background:#0F172A;border:3px solid #60A5FA;box-shadow:0 0 12px rgba(96,165,250,0.85);"></div>',
       iconSize: [16, 16],
       iconAnchor: [8, 8],
-    });
-
-    const driverPulseIcon = L.divIcon({
-      className: '',
-      html: '<div style="position:relative;width:28px;height:28px;display:flex;align-items:center;justify-content:center;"><span style="position:absolute;inset:0;border-radius:9999px;background:rgba(59,130,246,0.35);animation:ping 1.6s cubic-bezier(0,0,0.2,1) infinite;"></span><span style="width:14px;height:14px;border-radius:9999px;background:#38BDF8;border:2.5px solid #ffffff;box-shadow:0 0 12px rgba(56,189,248,0.9);"></span></div>',
-      iconSize: [28, 28],
-      iconAnchor: [14, 14],
     });
 
     let cancelled = false;
@@ -1246,7 +1263,7 @@ export default function App() {
                 lineCap: 'round'
               }).addTo(layerGroup.current);
 
-              const driverMarker = L.marker([drvLat, drvLng], { icon: driverPulseIcon })
+              const driverMarker = L.marker([drvLat, drvLng], { icon: carMarkerIcon })
                 .bindPopup(trackedRide?.driver_name || DRIVER_PROFILE.name || 'Driver')
                 .addTo(layerGroup.current);
 
@@ -1268,7 +1285,7 @@ export default function App() {
                 lastFittedStageRef.current = stageKey;
                 mapInstance.current.fitBounds(bounds, {
                   paddingTopLeft: [40, 120],
-                  paddingBottomRight: [40, 280],
+                  paddingBottomRight: [40, 320],
                   maxZoom: 15
                 });
               }
@@ -1357,8 +1374,8 @@ export default function App() {
             const bounds = polyline.getBounds();
             lastBoundsRef.current = bounds;
             mapInstance.current.fitBounds(bounds, {
-              paddingTopLeft: [40, 90],
-              paddingBottomRight: [40, 300],
+              paddingTopLeft: [40, 100],
+              paddingBottomRight: [40, 320],
               maxZoom: 15
             });
           }
@@ -2437,7 +2454,7 @@ export default function App() {
             <div className="w-12 h-1.5 rounded-full bg-slate-500/80" />
           </div>
 
-          <div className="overflow-y-auto px-4 pt-1 pb-24 space-y-3.5">
+          <div className="overflow-y-auto px-4 pt-1 pb-28 space-y-3.5">
             {verifyingPayment && (
               <div className="bg-blue-950/80 border border-[#3B82F6]/50 text-blue-200 p-3 rounded-2xl text-sm flex items-center gap-2">
                 <CreditCard className="w-4 h-4 text-[#60A5FA] animate-pulse shrink-0" />
