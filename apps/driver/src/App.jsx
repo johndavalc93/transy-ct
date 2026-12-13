@@ -126,6 +126,8 @@ const DRIVER_TEXT = {
     myProfileTitle: 'Perfil y Vehículo',
     payoutMethodsSection: 'Métodos de cobro',
     payoutMethodsHint: 'Por seguridad, ingresa solo los últimos 4 dígitos.',
+    payoutMethodMissing: 'Sin método de cobro',
+    configurePayoutBtn: 'Configurar',
     bankNamePlaceholder: 'Banco (ej. Chase)',
     bankLast4Placeholder: 'Últimos 4',
     cardBrandPlaceholder: 'Marca (ej. Visa)',
@@ -254,6 +256,8 @@ const DRIVER_TEXT = {
     myProfileTitle: 'Profile & Vehicle',
     payoutMethodsSection: 'Payout methods',
     payoutMethodsHint: 'For security, enter only the last 4 digits.',
+    payoutMethodMissing: 'No payout method',
+    configurePayoutBtn: 'Set up',
     bankNamePlaceholder: 'Bank (e.g. Chase)',
     bankLast4Placeholder: 'Last 4',
     cardBrandPlaceholder: 'Brand (e.g. Visa)',
@@ -593,6 +597,21 @@ export default function App() {
   const knownPendingIdsRef = useRef(new Set());
   const autoArrivedRideIdRef = useRef('');
 
+  // Limpieza segura de Leaflet para que no quede el punto/mapa detrás del login
+  const cleanupDriverMap = () => {
+    if (mapInstanceRef.current) {
+      try {
+        mapInstanceRef.current.remove();
+      } catch {}
+      mapInstanceRef.current = null;
+    }
+    driverMarkerRef.current = null;
+    routeLayerRef.current = null;
+    lastDrawnGeomKeyRef.current = '';
+    lastFittedStageKeyRef.current = '';
+    lastBoundsRef.current = null;
+  };
+
   // Gestos y toque en el tirador del bottom sheet para bajar o desplegar
   const handleGripPointerDown = (e) => {
     dragStartYRef.current = e.clientY;
@@ -633,10 +652,20 @@ export default function App() {
 
     const { data: listener } = supabase.auth.onAuthStateChange((_event, newSession) => {
       setSession(newSession);
+      if (!newSession) {
+        cleanupDriverMap();
+      }
     });
 
     return () => listener.subscription.unsubscribe();
   }, []);
+
+  // Destruye el mapa si el usuario pierde sesión o se desmonta la vista
+  useEffect(() => {
+    if (!session?.user) {
+      cleanupDriverMap();
+    }
+  }, [session?.user?.id]);
 
   const registerDriverPush = async (interactive = false) => {
     setPushNotice('');
@@ -982,6 +1011,7 @@ export default function App() {
   };
 
   const handleLogout = async () => {
+    cleanupDriverMap();
     await supabase.auth.signOut();
     setDriverProfile(null);
     setRides([]);
@@ -989,6 +1019,8 @@ export default function App() {
     setShowChatModal(false);
     setUnreadChatCount(0);
     setShowEarningsModal(false);
+    setEditingProfile(false);
+    setRatingTargetRide(null);
     setPassword('');
     setConfirmPassword('');
   };
@@ -1135,6 +1167,12 @@ export default function App() {
     payoutDestinationType === 'debit_card' ? INSTANT_DEBIT_FEE : BANK_PAYOUT_FEE;
   const parsedPayoutAmount = +(Number(payoutAmount) || 0).toFixed(2);
   const netPayoutAmount = Math.max(0, +(parsedPayoutAmount - activePayoutFee).toFixed(2));
+
+  const savedPayoutSummary = driverProfile?.payout_card_last4
+    ? `${driverProfile.payout_card_brand || 'Card'} ••${driverProfile.payout_card_last4}`
+    : driverProfile?.payout_bank_last4
+    ? `${driverProfile.payout_bank_name || 'Bank'} ••${driverProfile.payout_bank_last4}`
+    : null;
 
   const handleInstantCashout = async (e) => {
     e.preventDefault();
@@ -2579,7 +2617,7 @@ export default function App() {
                           <span className="text-xs uppercase tracking-wider text-sky-300 font-bold block">
                             {t.yourEarnings}
                           </span>
-                          <p className="text-xl font-black text-[#38BDF8]">
+                          <p className="text-2xl font-black text-[#38BDF8] leading-tight">
                             ${calcDriverEarnings(ride).toFixed(2)}
                           </p>
                         </div>
@@ -2648,6 +2686,7 @@ export default function App() {
                       type="button"
                       onClick={() => setEditingProfile(true)}
                       className="p-2.5 rounded-full bg-[#070A0F] border border-[#1F2D42] text-slate-300 hover:text-white"
+                      title={t.myProfileTitle}
                     >
                       <Settings className="w-4 h-4" />
                     </button>
@@ -2660,17 +2699,34 @@ export default function App() {
                   </div>
                 )}
 
-                <div className="flex items-center justify-between bg-[#070A0F] border border-[#1F2D42] rounded-2xl px-3.5 py-2.5 text-sm">
+                <div className="flex items-center justify-between gap-2 bg-[#070A0F] border border-[#1F2D42] rounded-2xl px-3.5 py-2.5 text-sm">
                   <div className="min-w-0">
                     <p className="font-bold text-white truncate">
                       {driverProfile?.vehicle || t.defaultVehicle} ({driverProfile?.plate || 'CT'})
                     </p>
-                    <p className="text-xs text-[#7DD3FC]">{gpsStatus}</p>
+                    <div className="flex items-center gap-2 mt-0.5 flex-wrap">
+                      <span className="text-xs text-[#7DD3FC]">{gpsStatus}</span>
+                      <span className="text-slate-600">•</span>
+                      {savedPayoutSummary ? (
+                        <span className="text-xs text-slate-300 font-medium inline-flex items-center gap-1">
+                          <Wallet className="w-3 h-3 text-[#38BDF8]" />
+                          {savedPayoutSummary}
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setEditingProfile(true)}
+                          className="text-xs text-amber-300 hover:text-amber-200 font-semibold underline"
+                        >
+                          {t.payoutMethodMissing} ({t.configurePayoutBtn})
+                        </button>
+                      )}
+                    </div>
                   </div>
                   <button
                     type="button"
                     onClick={handleLogout}
-                    className="p-2 rounded-full bg-[#0E1626] border border-[#1F2D42] text-slate-300 hover:text-rose-300"
+                    className="p-2 rounded-full bg-[#0E1626] border border-[#1F2D42] text-slate-300 hover:text-rose-300 shrink-0"
                     title="Logout"
                   >
                     <LogOut className="w-4 h-4" />
