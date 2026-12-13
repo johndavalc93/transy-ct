@@ -39,6 +39,7 @@ export default function RideChatModal({
   rideId,
   senderRole, // 'driver' | 'passenger'
   senderId,
+  otherPartyId = null,
   otherPartyName,
   lang = 'es',
   accentColor = 'blue' // 'blue' para pasajero, 'sky' para conductor
@@ -55,24 +56,37 @@ export default function RideChatModal({
       ? 'bg-[#38BDF8] text-[#070A0F] font-semibold'
       : 'bg-[#1D4ED8] text-white';
 
-  // Cargar historial y escuchar mensajes en tiempo real
+  // Cargar historial, escuchar Realtime y mantener respaldo por polling cada 2.5s
   useEffect(() => {
     if (!isOpen || !rideId) return;
 
+    let active = true;
+
     const loadMessages = async () => {
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from('ride_messages')
         .select('*')
         .eq('ride_id', rideId)
         .order('created_at', { ascending: true });
 
-      if (data) setMessages(data);
+      if (!active || error || !Array.isArray(data)) return;
+
+      setMessages((prev) => {
+        if (
+          prev.length === data.length &&
+          prev.every((m, idx) => m.id === data[idx]?.id)
+        ) {
+          return prev;
+        }
+        return data;
+      });
     };
 
     loadMessages();
+    const pollInterval = setInterval(loadMessages, 2500);
 
     const channel = supabase
-      .channel(`ride-chat-${rideId}`)
+      .channel(`ride-chat-${rideId}-${senderRole}`)
       .on(
         'postgres_changes',
         {
@@ -82,6 +96,7 @@ export default function RideChatModal({
           filter: `ride_id=eq.${rideId}`
         },
         (payload) => {
+          if (!active || !payload?.new) return;
           setMessages((prev) => {
             if (prev.some((m) => m.id === payload.new.id)) return prev;
             return [...prev, payload.new];
@@ -91,14 +106,17 @@ export default function RideChatModal({
       .subscribe();
 
     return () => {
+      active = false;
+      clearInterval(pollInterval);
       supabase.removeChannel(channel);
     };
-  }, [isOpen, rideId, supabase]);
+  }, [isOpen, rideId, senderRole, supabase]);
 
-  // Auto-scroll al último mensaje
+  // Auto-scroll cuando cambia la cantidad de mensajes o se abre el modal
   useEffect(() => {
+    if (!isOpen) return;
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages, isOpen]);
+  }, [messages.length, isOpen]);
 
   const sendMessage = async (rawText) => {
     const clean = String(rawText || '').trim();
@@ -107,22 +125,33 @@ export default function RideChatModal({
     setSending(true);
     setText('');
 
-    const { error } = await supabase.from('ride_messages').insert([
-      {
-        ride_id: rideId,
-        sender_role: senderRole,
-        sender_id: senderId || null,
-        message: clean
-      }
-    ]);
+    const { data: insertedRow, error } = await supabase
+      .from('ride_messages')
+      .insert([
+        {
+          ride_id: rideId,
+          sender_role: senderRole,
+          sender_id: senderId || null,
+          message: clean
+        }
+      ])
+      .select()
+      .single();
 
     if (!error) {
+      if (insertedRow) {
+        setMessages((prev) =>
+          prev.some((m) => m.id === insertedRow.id) ? prev : [...prev, insertedRow]
+        );
+      }
+
       // Enviar notificación push al otro usuario en segundo plano
       fetch('/api/send-push', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           target_role: isDriver ? 'passenger' : 'driver',
+          target_user_id: otherPartyId || null,
           title: isDriver ? 'Transy • Mensaje del conductor' : 'Transy • Mensaje del pasajero',
           body: clean,
           url: '/',
