@@ -53,6 +53,8 @@ const vapidPublicKey = import.meta.env.VITE_VAPID_PUBLIC_KEY;
 const supabase = createClient(supabaseUrl, supabaseAnonKey);
 
 const DRIVER_SHARE = 0.85;
+const INSTANT_DEBIT_FEE = 1.25; // Comisión por retiro instantáneo a tarjeta de débito
+const BANK_PAYOUT_FEE = 0.00;   // Comisión por retiro a cuenta bancaria (ajusta si deseas cobrar)
 const WAIT_LIMIT_SECONDS = 300; // 5 minutos de espera tras marcar "Llegué al punto"
 const ARRIVAL_RADIUS_MILES = 0.08; // ~129 m para detectar llegada automática al punto de recogida
 const DEFAULT_COORDS = [41.3839, -72.9026];
@@ -122,6 +124,17 @@ const DRIVER_TEXT = {
     pushIosHint: 'En iPhone, primero agrega esta app a tu Pantalla de Inicio para recibir notificaciones.',
     pushMissingKey: 'Falta VITE_VAPID_PUBLIC_KEY en Vercel para suscribir este dispositivo.',
     myProfileTitle: 'Perfil y Vehículo',
+    payoutMethodsSection: 'Métodos de cobro',
+    payoutMethodsHint: 'Por seguridad, ingresa solo los últimos 4 dígitos.',
+    bankNamePlaceholder: 'Banco (ej. Chase)',
+    bankLast4Placeholder: 'Últimos 4',
+    cardBrandPlaceholder: 'Marca (ej. Visa)',
+    cardLast4Placeholder: 'Últimos 4',
+    noSavedCardWarning: 'Primero agrega tu tarjeta de débito en tu Perfil.',
+    noSavedBankWarning: 'Primero agrega tu cuenta bancaria en tu Perfil.',
+    feeBreakdownLabel: 'Comisión por retiro',
+    netReceiveLabel: 'Recibirás',
+    requestedLabel: 'Monto solicitado',
     uploadingPhoto: 'Subiendo foto...',
     uploadPhotoErrorPrefix: 'Error al subir foto: ',
     cancel: 'Cancelar',
@@ -178,8 +191,10 @@ const DRIVER_TEXT = {
     instantArrivalNote: 'Modo prueba: registra el retiro y actualiza tu saldo disponible.',
     sendingPayout: 'Enviando...',
     sendNowBtn: 'Enviar Ahora',
-    payoutSuccessMsg: (amt) => `¡Enviado! $${Number(amt).toFixed(2)} registrados en tu retiro.`,
-    invalidPayoutAmount: 'Ingresa un monto válido mayor a $0 y menor o igual a tu saldo disponible.',
+    payoutSuccessMsg: (amt, net, fee) =>
+      `¡Enviado! Retiraste $${Number(amt).toFixed(2)} (comisión: $${Number(fee).toFixed(2)}, neto: $${Number(net).toFixed(2)}).`,
+    invalidPayoutAmount: (minAmt) =>
+      `Ingresa un monto mayor a $${Number(minAmt).toFixed(2)} y menor o igual a tu saldo disponible.`,
     ratePassengerTitle: 'Califica al pasajero',
     ratePassengerSubtitle: '¿Cómo fue tu experiencia con este pasajero?',
     passengerCommentPlaceholder: 'Nota opcional sobre el pasajero...',
@@ -237,6 +252,17 @@ const DRIVER_TEXT = {
     pushIosHint: 'On iPhone, add this app to your Home Screen first to enable push notifications.',
     pushMissingKey: 'Missing VITE_VAPID_PUBLIC_KEY in Vercel to subscribe this device.',
     myProfileTitle: 'Profile & Vehicle',
+    payoutMethodsSection: 'Payout methods',
+    payoutMethodsHint: 'For security, enter only the last 4 digits.',
+    bankNamePlaceholder: 'Bank (e.g. Chase)',
+    bankLast4Placeholder: 'Last 4',
+    cardBrandPlaceholder: 'Brand (e.g. Visa)',
+    cardLast4Placeholder: 'Last 4',
+    noSavedCardWarning: 'Please add your debit card in your Profile first.',
+    noSavedBankWarning: 'Please add your bank account in your Profile first.',
+    feeBreakdownLabel: 'Cash-out fee',
+    netReceiveLabel: 'You receive',
+    requestedLabel: 'Requested amount',
     uploadingPhoto: 'Uploading photo...',
     uploadPhotoErrorPrefix: 'Photo upload error: ',
     cancel: 'Cancel',
@@ -293,8 +319,10 @@ const DRIVER_TEXT = {
     instantArrivalNote: 'Test mode: records the payout and updates your available balance.',
     sendingPayout: 'Sending...',
     sendNowBtn: 'Cash Out Now',
-    payoutSuccessMsg: (amt) => `Sent! $${Number(amt).toFixed(2)} recorded in your payout history.`,
-    invalidPayoutAmount: 'Enter a valid amount greater than $0 up to your available balance.',
+    payoutSuccessMsg: (amt, net, fee) =>
+      `Sent! Requested $${Number(amt).toFixed(2)} (fee: $${Number(fee).toFixed(2)}, net: $${Number(net).toFixed(2)}).`,
+    invalidPayoutAmount: (minAmt) =>
+      `Enter an amount greater than $${Number(minAmt).toFixed(2)} up to your available balance.`,
     ratePassengerTitle: 'Rate the passenger',
     ratePassengerSubtitle: 'How was your trip with this passenger?',
     passengerCommentPlaceholder: 'Optional note about passenger...',
@@ -997,6 +1025,12 @@ export default function App() {
     if (!session?.user || !driverProfile) return;
 
     const fullPhone = formatFullPhone(editLocalPhone, editCountry);
+    const cleanBankLast4 = String(driverProfile.payout_bank_last4 || '')
+      .replace(/\D/g, '')
+      .slice(-4);
+    const cleanCardLast4 = String(driverProfile.payout_card_last4 || '')
+      .replace(/\D/g, '')
+      .slice(-4);
 
     const { data, error } = await supabase
       .from('drivers')
@@ -1004,7 +1038,11 @@ export default function App() {
         full_name: driverProfile.full_name,
         phone: fullPhone,
         vehicle: driverProfile.vehicle,
-        plate: (driverProfile.plate || '').toUpperCase()
+        plate: (driverProfile.plate || '').toUpperCase(),
+        payout_bank_name: (driverProfile.payout_bank_name || '').trim() || null,
+        payout_bank_last4: cleanBankLast4 || null,
+        payout_card_brand: (driverProfile.payout_card_brand || '').trim() || null,
+        payout_card_last4: cleanCardLast4 || null
       })
       .eq('id', session.user.id)
       .select()
@@ -1093,14 +1131,38 @@ export default function App() {
     +(earningsBreakdown.allTime - totalWithdrawn).toFixed(2)
   );
 
+  const activePayoutFee =
+    payoutDestinationType === 'debit_card' ? INSTANT_DEBIT_FEE : BANK_PAYOUT_FEE;
+  const parsedPayoutAmount = +(Number(payoutAmount) || 0).toFixed(2);
+  const netPayoutAmount = Math.max(0, +(parsedPayoutAmount - activePayoutFee).toFixed(2));
+
   const handleInstantCashout = async (e) => {
     e.preventDefault();
     setPayoutError('');
     setPayoutMessage('');
 
-    const numericAmount = +(Number(payoutAmount) || 0).toFixed(2);
-    if (!numericAmount || numericAmount <= 0 || numericAmount > availableBalance) {
-      setPayoutError(t.invalidPayoutAmount);
+    if (
+      payoutDestinationType === 'debit_card' &&
+      !driverProfile?.payout_card_last4
+    ) {
+      setPayoutError(t.noSavedCardWarning);
+      return;
+    }
+
+    if (
+      payoutDestinationType === 'bank_account' &&
+      !driverProfile?.payout_bank_last4
+    ) {
+      setPayoutError(t.noSavedBankWarning);
+      return;
+    }
+
+    if (
+      !parsedPayoutAmount ||
+      parsedPayoutAmount <= activePayoutFee ||
+      parsedPayoutAmount > availableBalance
+    ) {
+      setPayoutError(t.invalidPayoutAmount(activePayoutFee));
       return;
     }
 
@@ -1111,9 +1173,11 @@ export default function App() {
         .insert([
           {
             driver_id: session.user.id,
-            amount: numericAmount,
+            amount: parsedPayoutAmount,
+            fee: activePayoutFee,
+            net_amount: netPayoutAmount,
             destination_type: payoutDestinationType,
-            method: 'instant',
+            method: payoutDestinationType === 'debit_card' ? 'instant' : 'standard',
             status: 'paid'
           }
         ])
@@ -1125,16 +1189,20 @@ export default function App() {
       const newRecord = inserted || {
         id: String(Date.now()),
         driver_id: session.user.id,
-        amount: numericAmount,
+        amount: parsedPayoutAmount,
+        fee: activePayoutFee,
+        net_amount: netPayoutAmount,
         destination_type: payoutDestinationType,
-        method: 'instant',
+        method: payoutDestinationType === 'debit_card' ? 'instant' : 'standard',
         status: 'paid',
         created_at: new Date().toISOString()
       };
 
       setPayouts((prev) => [newRecord, ...prev]);
       setPayoutAmount('');
-      setPayoutMessage(t.payoutSuccessMsg(numericAmount));
+      setPayoutMessage(
+        t.payoutSuccessMsg(parsedPayoutAmount, netPayoutAmount, activePayoutFee)
+      );
     } catch (err) {
       setPayoutError(err.message || 'No se pudo registrar el retiro.');
     } finally {
@@ -2650,7 +2718,7 @@ export default function App() {
           <form
             onClick={(e) => e.stopPropagation()}
             onSubmit={handleSaveProfile}
-            className="w-full max-w-md bg-[#0E1626] border border-[#38BDF8]/40 rounded-3xl p-5 space-y-3.5 shadow-2xl"
+            className="w-full max-w-md max-h-[88dvh] overflow-y-auto bg-[#0E1626] border border-[#38BDF8]/40 rounded-3xl p-5 space-y-3.5 shadow-2xl"
           >
             <div className="flex items-center justify-between">
               <h2 className="text-base font-bold text-white">{t.myProfileTitle}</h2>
@@ -2769,6 +2837,64 @@ export default function App() {
               />
             </div>
 
+            {/* Métodos de cobro (Banco + Tarjeta de débito) */}
+            <div className="border-t border-[#1F2D42] pt-3 space-y-2.5">
+              <div>
+                <h3 className="text-sm font-bold text-[#7DD3FC]">{t.payoutMethodsSection}</h3>
+                <p className="text-xs text-slate-400">{t.payoutMethodsHint}</p>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2">
+                <input
+                  type="text"
+                  value={driverProfile.payout_bank_name || ''}
+                  onChange={(e) =>
+                    setDriverProfile({ ...driverProfile, payout_bank_name: e.target.value })
+                  }
+                  placeholder={t.bankNamePlaceholder}
+                  className="col-span-2 bg-[#070A0F] border border-[#1F2D42] rounded-xl px-3 py-2 text-sm text-white"
+                />
+                <input
+                  type="text"
+                  maxLength={4}
+                  value={driverProfile.payout_bank_last4 || ''}
+                  onChange={(e) =>
+                    setDriverProfile({
+                      ...driverProfile,
+                      payout_bank_last4: e.target.value.replace(/\D/g, '').slice(0, 4)
+                    })
+                  }
+                  placeholder={t.bankLast4Placeholder}
+                  className="bg-[#070A0F] border border-[#1F2D42] rounded-xl px-3 py-2 text-sm text-white text-center"
+                />
+              </div>
+
+              <div className="grid grid-cols-3 gap-2">
+                <input
+                  type="text"
+                  value={driverProfile.payout_card_brand || ''}
+                  onChange={(e) =>
+                    setDriverProfile({ ...driverProfile, payout_card_brand: e.target.value })
+                  }
+                  placeholder={t.cardBrandPlaceholder}
+                  className="col-span-2 bg-[#070A0F] border border-[#1F2D42] rounded-xl px-3 py-2 text-sm text-white"
+                />
+                <input
+                  type="text"
+                  maxLength={4}
+                  value={driverProfile.payout_card_last4 || ''}
+                  onChange={(e) =>
+                    setDriverProfile({
+                      ...driverProfile,
+                      payout_card_last4: e.target.value.replace(/\D/g, '').slice(0, 4)
+                    })
+                  }
+                  placeholder={t.cardLast4Placeholder}
+                  className="bg-[#070A0F] border border-[#1F2D42] rounded-xl px-3 py-2 text-sm text-white text-center"
+                />
+              </div>
+            </div>
+
             <div className="flex justify-end gap-2 pt-1">
               <button
                 type="button"
@@ -2865,7 +2991,7 @@ export default function App() {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md bg-[#0E1626] border border-[#1F2D42] rounded-3xl p-5 shadow-2xl space-y-4"
+            className="w-full max-w-md max-h-[88dvh] overflow-y-auto bg-[#0E1626] border border-[#1F2D42] rounded-3xl p-5 shadow-2xl space-y-4"
           >
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
@@ -2949,26 +3075,40 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => setPayoutDestinationType('debit_card')}
-                    className={`py-2.5 px-3 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 transition ${
+                    className={`py-2.5 px-3 rounded-xl border text-xs font-bold flex flex-col items-center justify-center gap-0.5 transition ${
                       payoutDestinationType === 'debit_card'
                         ? 'bg-[#38BDF8]/20 border-[#38BDF8] text-[#7DD3FC]'
                         : 'bg-[#070A0F] border-[#1F2D42] text-slate-300'
                     }`}
                   >
-                    <CreditCard className="w-4 h-4" />
-                    {t.debitCardOption}
+                    <div className="flex items-center gap-1.5">
+                      <CreditCard className="w-4 h-4" />
+                      {t.debitCardOption}
+                    </div>
+                    <span className="text-[10px] opacity-80">
+                      {driverProfile?.payout_card_last4
+                        ? `${driverProfile.payout_card_brand || 'Card'} ••${driverProfile.payout_card_last4}`
+                        : `Fee $${INSTANT_DEBIT_FEE.toFixed(2)}`}
+                    </span>
                   </button>
                   <button
                     type="button"
                     onClick={() => setPayoutDestinationType('bank_account')}
-                    className={`py-2.5 px-3 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 transition ${
+                    className={`py-2.5 px-3 rounded-xl border text-xs font-bold flex flex-col items-center justify-center gap-0.5 transition ${
                       payoutDestinationType === 'bank_account'
                         ? 'bg-[#38BDF8]/20 border-[#38BDF8] text-[#7DD3FC]'
                         : 'bg-[#070A0F] border-[#1F2D42] text-slate-300'
                     }`}
                   >
-                    <Building2 className="w-4 h-4" />
-                    {t.bankAccountOption}
+                    <div className="flex items-center gap-1.5">
+                      <Building2 className="w-4 h-4" />
+                      {t.bankAccountOption}
+                    </div>
+                    <span className="text-[10px] opacity-80">
+                      {driverProfile?.payout_bank_last4
+                        ? `${driverProfile.payout_bank_name || 'Bank'} ••${driverProfile.payout_bank_last4}`
+                        : `Fee $${BANK_PAYOUT_FEE.toFixed(2)}`}
+                    </span>
                   </button>
                 </div>
               </div>
@@ -2996,6 +3136,23 @@ export default function App() {
                 />
               </div>
 
+              {parsedPayoutAmount > 0 && (
+                <div className="bg-[#070A0F] border border-[#1F2D42] rounded-xl p-3 space-y-1 text-xs">
+                  <div className="flex justify-between text-slate-300">
+                    <span>{t.requestedLabel}</span>
+                    <span>${parsedPayoutAmount.toFixed(2)}</span>
+                  </div>
+                  <div className="flex justify-between text-amber-300">
+                    <span>{t.feeBreakdownLabel}</span>
+                    <span>-${activePayoutFee.toFixed(2)}</span>
+                  </div>
+                  <div className="flex justify-between text-sm font-black text-[#7DD3FC] pt-1 border-t border-[#1F2D42]">
+                    <span>{t.netReceiveLabel}</span>
+                    <span>${netPayoutAmount.toFixed(2)}</span>
+                  </div>
+                </div>
+              )}
+
               <p className="text-xs text-slate-300 flex items-center gap-1.5">
                 <Zap className="w-4 h-4 text-[#38BDF8] shrink-0" />
                 <span>{t.instantArrivalNote}</span>
@@ -3015,7 +3172,7 @@ export default function App() {
 
               <button
                 type="submit"
-                disabled={sendingPayout || availableBalance <= 0}
+                disabled={sendingPayout || availableBalance <= activePayoutFee}
                 className="w-full bg-[#38BDF8] hover:bg-[#7DD3FC] disabled:opacity-45 text-[#070A0F] font-extrabold py-3.5 rounded-full flex items-center justify-center gap-2 transition text-base"
               >
                 <Zap className="w-5 h-5" />
