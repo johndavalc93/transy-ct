@@ -30,8 +30,10 @@ import {
   X,
   Building2,
   Bell,
-  Star
+  Star,
+  MessageCircle
 } from 'lucide-react';
+import RideChatModal from './components/RideChatModal';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 
@@ -149,6 +151,7 @@ const DRIVER_TEXT = {
     startTripBtn: 'Iniciar Viaje',
     completeTripBtn: 'Terminar Viaje',
     cancelRideBtn: 'Cancelar',
+    chatBtn: 'Chat',
     waitingRides: 'Esperando solicitudes...',
     offlineNotice: 'Estás offline. Conéctate para recibir viajes.',
     toPickupShort: 'Recogida',
@@ -263,6 +266,7 @@ const DRIVER_TEXT = {
     startTripBtn: 'Start Trip',
     completeTripBtn: 'End Trip',
     cancelRideBtn: 'Cancel',
+    chatBtn: 'Chat',
     waitingRides: 'Waiting for requests...',
     offlineNotice: 'You are offline. Go online to receive rides.',
     toPickupShort: 'Pickup',
@@ -509,6 +513,9 @@ export default function App() {
   const [pushReady, setPushReady] = useState(false);
   const [pushNotice, setPushNotice] = useState('');
 
+  // Chat en vivo con el pasajero
+  const [showChatModal, setShowChatModal] = useState(false);
+
   // Calificación al pasajero al completar viaje
   const [ratingTargetRide, setRatingTargetRide] = useState(null);
   const [passengerStars, setPassengerStars] = useState(5);
@@ -525,11 +532,6 @@ export default function App() {
   const [payoutMessage, setPayoutMessage] = useState('');
   const [payoutError, setPayoutError] = useState('');
 
-  // Estado interactivo del bottom sheet: 'compact' (bajo) o 'expanded' (alto)
-  const [sheetState, setSheetState] = useState('compact');
-  const dragStartYRef = useRef(null);
-  const dragMovedRef = useRef(false);
-
   // Estado operativo, viajes, cronómetro de espera y GPS
   const [isOnline, setIsOnline] = useState(
     () => localStorage.getItem('transy_driver_online') !== '0'
@@ -545,6 +547,11 @@ export default function App() {
   });
   const [metricsByRideId, setMetricsByRideId] = useState({});
   const [nowTick, setNowTick] = useState(() => Date.now());
+
+  // Estado interactivo del bottom sheet: 'compact' (bajo) o 'expanded' (alto)
+  const [sheetState, setSheetState] = useState('compact');
+  const dragStartYRef = useRef(null);
+  const dragMovedRef = useRef(false);
 
   // Referencias del mapa Leaflet y control de eventos
   const mapContainerRef = useRef(null);
@@ -950,6 +957,7 @@ export default function App() {
     setDriverProfile(null);
     setRides([]);
     setPayouts([]);
+    setShowChatModal(false);
     setShowEarningsModal(false);
     setPassword('');
     setConfirmPassword('');
@@ -1233,6 +1241,7 @@ export default function App() {
     lastDrawnGeomKeyRef.current = '';
     lastFittedStageKeyRef.current = '';
     lastBoundsRef.current = null;
+    setShowChatModal(false);
     setSheetState('compact');
     setTripMetrics({ pickupLeg: null, tripLeg: null });
     if (routeLayerRef.current) {
@@ -2309,13 +2318,14 @@ export default function App() {
                     </div>
                   </div>
 
-                  <span className="text-xs px-3 py-1 rounded-full bg-[#38BDF8]/15 text-[#7DD3FC] font-bold uppercase shrink-0">
-                    {activeRide.status === 'arrived'
-                      ? t.arrivedAtPickupBadge
-                      : activeRide.status === 'accepted'
-                      ? t.drivingToPickupBadge
-                      : activeRide.status}
-                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowChatModal(true)}
+                    className="px-3.5 py-2 rounded-full bg-[#38BDF8] hover:bg-[#7DD3FC] text-[#070A0F] text-xs font-extrabold flex items-center gap-1.5 shrink-0 transition"
+                  >
+                    <MessageCircle className="w-4 h-4" />
+                    {t.chatBtn}
+                  </button>
                 </div>
 
                 {/* Navegación externa compacta */}
@@ -2570,6 +2580,19 @@ export default function App() {
           </div>
         </div>
       </div>
+
+      {/* Modal de chat en vivo con el pasajero */}
+      <RideChatModal
+        isOpen={showChatModal && Boolean(activeRide?.id)}
+        onClose={() => setShowChatModal(false)}
+        supabase={supabase}
+        rideId={activeRide?.id}
+        senderRole="driver"
+        senderId={session?.user?.id}
+        otherPartyName={activeRide?.passenger_name || t.defaultPassenger}
+        lang={lang}
+        accentColor="sky"
+      />
 
       {/* Modal de Perfil y Vehículo */}
       {editingProfile && driverProfile && (
