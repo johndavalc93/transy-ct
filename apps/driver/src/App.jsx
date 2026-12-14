@@ -31,7 +31,9 @@ import {
   Building2,
   Bell,
   Star,
-  MessageCircle
+  MessageCircle,
+  Timer,
+  Percent
 } from 'lucide-react';
 import RideChatModal from './components/RideChatModal';
 import L from 'leaflet';
@@ -56,6 +58,7 @@ const DRIVER_SHARE = 0.85;
 const INSTANT_DEBIT_FEE = 1.25; // Comisión por retiro instantáneo a tarjeta de débito
 const BANK_PAYOUT_FEE = 0.00;   // Comisión por retiro a cuenta bancaria (ajusta si deseas cobrar)
 const WAIT_LIMIT_SECONDS = 300; // 5 minutos de espera tras marcar "Llegué al punto"
+const OFFER_TIMEOUT_SECONDS = 20; // 20 segundos para aceptar o rechazar una solicitud
 const ARRIVAL_RADIUS_MILES = 0.08; // ~129 m para detectar llegada automática al punto de recogida
 const DEFAULT_COORDS = [41.3839, -72.9026];
 
@@ -192,6 +195,10 @@ const DRIVER_TEXT = {
     pickupLabel: 'Recogida',
     dropoffLabel: 'Destino',
     acceptRideBtn: 'Aceptar Viaje',
+    declineRideBtn: 'Rechazar',
+    newRequestPopupTitle: 'NUEVA SOLICITUD',
+    secondsLeftLabel: (sec) => `${sec}s`,
+    acceptanceRateLabel: (rate) => `Aceptación: ${rate}%`,
     originFallback: 'Origen no especificado',
     dropoffFallback: 'Destino no especificado',
     myLivePosPopup: 'Tu posición en vivo',
@@ -321,6 +328,10 @@ const DRIVER_TEXT = {
     pickupLabel: 'Pickup',
     dropoffLabel: 'Dropoff',
     acceptRideBtn: 'Accept Ride',
+    declineRideBtn: 'Decline',
+    newRequestPopupTitle: 'NEW REQUEST',
+    secondsLeftLabel: (sec) => `${sec}s`,
+    acceptanceRateLabel: (rate) => `Acceptance: ${rate}%`,
     originFallback: 'Pickup not specified',
     dropoffFallback: 'Dropoff not specified',
     myLivePosPopup: 'Your live location',
@@ -598,6 +609,12 @@ export default function App() {
   const [metricsByRideId, setMetricsByRideId] = useState({});
   const [nowTick, setNowTick] = useState(() => Date.now());
 
+  // Ventana emergente de 20 segundos para ofertas de viaje e índice de aceptación
+  const [declinedRideIds, setDeclinedRideIds] = useState([]);
+  const [offerSecondsLeft, setOfferSecondsLeft] = useState(OFFER_TIMEOUT_SECONDS);
+  const activeOfferRideIdRef = useRef('');
+  const expiredOfferRideIdRef = useRef('');
+
   // Estado interactivo del bottom sheet: 'compact' (bajo) o 'expanded' (alto)
   const [sheetState, setSheetState] = useState('compact');
   const dragStartYRef = useRef(null);
@@ -799,7 +816,11 @@ export default function App() {
         vehicle: userMeta.vehicle || t.defaultVehicle,
         plate: userMeta.plate || 'CT',
         photo_url: userMeta.photo_url || '',
-        vehicle_photo_url: userMeta.vehicle_photo_url || ''
+        vehicle_photo_url: userMeta.vehicle_photo_url || '',
+        rides_offered: 0,
+        rides_accepted: 0,
+        rides_declined: 0,
+        acceptance_rate: 100
       };
       const { data: inserted } = await supabase
         .from('drivers')
@@ -926,8 +947,54 @@ export default function App() {
   }, [sheetState]);
 
   // -------------------------------------------------------------------------
-  // Acciones de perfil, fotos, Stripe Connect, ganancias y estado de viaje
+  // Acciones de perfil, fotos, Stripe Connect, ganancias, aceptación y viaje
   // -------------------------------------------------------------------------
+  const recordAcceptanceStat = async (acceptedFlag) => {
+    if (!session?.user?.id) return;
+    const prevOffered = Number(driverProfile?.rides_offered ?? 0) || 0;
+    const prevAccepted = Number(driverProfile?.rides_accepted ?? 0) || 0;
+    const prevDeclined = Number(driverProfile?.rides_declined ?? 0) || 0;
+
+    const nextOffered = prevOffered + 1;
+    const nextAccepted = acceptedFlag ? prevAccepted + 1 : prevAccepted;
+    const nextDeclined = acceptedFlag ? prevDeclined : prevDeclined + 1;
+    const nextRate =
+      nextOffered > 0 ? Math.round((nextAccepted / nextOffered) * 100) : 100;
+
+    setDriverProfile((prev) =>
+      prev
+        ? {
+            ...prev,
+            rides_offered: nextOffered,
+            rides_accepted: nextAccepted,
+            rides_declined: nextDeclined,
+            acceptance_rate: nextRate
+          }
+        : prev
+    );
+
+    try {
+      await supabase
+        .from('drivers')
+        .update({
+          rides_offered: nextOffered,
+          rides_accepted: nextAccepted,
+          rides_declined: nextDeclined,
+          acceptance_rate: nextRate
+        })
+        .eq('id', session.user.id);
+    } catch {}
+  };
+
+  const handleDeclineOffer = async (rideObj, reason = 'declined') => {
+    if (!rideObj?.id) return;
+    setDeclinedRideIds((prev) => (prev.includes(rideObj.id) ? prev : [...prev, rideObj.id]));
+    await recordAcceptanceStat(false);
+    if (reason === 'timeout') {
+      playNewRequestTone();
+    }
+  };
+
   const uploadDriverAsset = async (uid, file, prefix) => {
     const { blob, ext, contentType } = await prepareImageBlob(file);
     const filePath = `${uid}/${prefix}-${Date.now()}.${ext}`;
@@ -1068,6 +1135,7 @@ export default function App() {
     setDriverProfile(null);
     setRides([]);
     setPayouts([]);
+    setDeclinedRideIds([]);
     setShowChatModal(false);
     setUnreadChatCount(0);
     setShowEarningsModal(false);
@@ -1156,6 +1224,16 @@ export default function App() {
       ),
     [rides, userId]
   );
+
+  const computedAcceptanceRate = useMemo(() => {
+    if (typeof driverProfile?.acceptance_rate === 'number') {
+      return Math.round(driverProfile.acceptance_rate);
+    }
+    const offered = Number(driverProfile?.rides_offered ?? 0) || 0;
+    const accepted = Number(driverProfile?.rides_accepted ?? 0) || 0;
+    if (offered <= 0) return 100;
+    return Math.round((accepted / offered) * 100);
+  }, [driverProfile?.acceptance_rate, driverProfile?.rides_offered, driverProfile?.rides_accepted]);
 
   const earningsBreakdown = useMemo(() => {
     const now = new Date();
@@ -1499,8 +1577,44 @@ export default function App() {
   ]);
 
   const availableRides = isOnline
-    ? rides.filter((r) => ['pending', 'requested'].includes(r.status))
+    ? rides.filter(
+        (r) => ['pending', 'requested'].includes(r.status) && !declinedRideIds.includes(r.id)
+      )
     : [];
+
+  const popupOfferRide = !activeRide && isOnline ? availableRides[0] || null : null;
+
+  // Temporizador de 20 segundos para la oferta emergente actual
+  useEffect(() => {
+    if (!popupOfferRide?.id) {
+      activeOfferRideIdRef.current = '';
+      expiredOfferRideIdRef.current = '';
+      setOfferSecondsLeft(OFFER_TIMEOUT_SECONDS);
+      return;
+    }
+
+    if (activeOfferRideIdRef.current !== popupOfferRide.id) {
+      activeOfferRideIdRef.current = popupOfferRide.id;
+      expiredOfferRideIdRef.current = '';
+      setOfferSecondsLeft(OFFER_TIMEOUT_SECONDS);
+    }
+
+    const timer = setInterval(() => {
+      setOfferSecondsLeft((prev) => {
+        if (prev <= 1) {
+          clearInterval(timer);
+          if (expiredOfferRideIdRef.current !== popupOfferRide.id) {
+            expiredOfferRideIdRef.current = popupOfferRide.id;
+            handleDeclineOffer(popupOfferRide, 'timeout');
+          }
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+
+    return () => clearInterval(timer);
+  }, [popupOfferRide?.id]);
 
   useEffect(() => {
     if (!session?.user || !isOnline || activeRide || availableRides.length === 0) return;
@@ -1807,6 +1921,7 @@ export default function App() {
 
     if (status === 'accepted') {
       autoArrivedRideIdRef.current = '';
+      expiredOfferRideIdRef.current = id;
     }
 
     if (status === 'in_progress') {
@@ -1864,6 +1979,7 @@ export default function App() {
     setDbError(null);
 
     if (status === 'accepted') {
+      await recordAcceptanceStat(true);
       notifyPassengerPush(
         rideObj,
         'Transy • Conductor asignado',
@@ -2284,6 +2400,19 @@ export default function App() {
   const sheetHeightClass =
     sheetState === 'expanded' ? 'max-h-[68dvh]' : 'max-h-[34dvh]';
 
+  const offerMetric = popupOfferRide ? metricsByRideId[popupOfferRide.id] || {} : {};
+  const offerPickupCoords = popupOfferRide ? getPickupCoords(popupOfferRide) : null;
+  const offerPickupApprox = offerPickupCoords
+    ? haversineMiles(driverCoords, offerPickupCoords)
+    : null;
+  const offerPickupText = popupOfferRide
+    ? formatLegSummary(offerMetric.pickupLeg) ||
+      (offerPickupApprox != null ? `~${offerPickupApprox} mi` : t.calculating)
+    : '';
+  const offerTripText = popupOfferRide
+    ? formatRideTripSummary(popupOfferRide, offerMetric.tripLeg) || t.calculating
+    : '';
+
   return (
     <div className="relative h-[100dvh] w-full overflow-hidden bg-[#070A0F] text-[#F8FAFC] font-sans">
       {/* Mapa de fondo a pantalla completa */}
@@ -2396,6 +2525,107 @@ export default function App() {
           <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin text-[#38BDF8]' : ''}`} />
         </button>
       </div>
+
+      {/* Ventana emergente de 20 segundos tipo Uber/Lyft al recibir un viaje */}
+      {popupOfferRide && (
+        <div className="fixed inset-0 z-40 bg-[#070A0F]/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-4">
+          <div className="w-full max-w-md bg-[#0E1626] border-2 border-[#38BDF8] rounded-3xl p-5 shadow-[0_0_50px_rgba(56,189,248,0.3)] space-y-3.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="px-2.5 py-1 rounded-full bg-[#38BDF8]/20 border border-[#38BDF8]/40 text-[#7DD3FC] text-xs font-extrabold uppercase tracking-wider">
+                  {popupOfferRide.service_type || 'TRANSY'}
+                </span>
+                {renderPaymentBadge(popupOfferRide)}
+              </div>
+
+              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/20 border border-amber-400/50 text-amber-300 text-sm font-black tabular-nums">
+                <Timer className="w-4 h-4" />
+                <span>{t.secondsLeftLabel(offerSecondsLeft)}</span>
+              </div>
+            </div>
+
+            {/* Barra de progreso de 20 segundos */}
+            <div className="h-2 w-full rounded-full bg-[#070A0F] border border-[#1F2D42] overflow-hidden">
+              <div
+                className={`h-full transition-all duration-1000 ${
+                  offerSecondsLeft <= 5 ? 'bg-rose-500' : 'bg-[#38BDF8]'
+                }`}
+                style={{
+                  width: `${Math.max(
+                    0,
+                    Math.min(100, (offerSecondsLeft / OFFER_TIMEOUT_SECONDS) * 100)
+                  )}%`
+                }}
+              />
+            </div>
+
+            <div className="flex items-end justify-between gap-3 bg-[#070A0F] border border-[#1F2D42] rounded-2xl p-3.5">
+              <div>
+                <span className="text-xs uppercase tracking-wider text-sky-300 font-bold block">
+                  {t.yourEarnings}
+                </span>
+                <p className="text-3xl font-black text-[#38BDF8] leading-tight mt-0.5">
+                  ${calcDriverEarnings(popupOfferRide).toFixed(2)}
+                </p>
+              </div>
+              <div className="text-right">
+                <p className="text-sm font-bold text-white">
+                  {popupOfferRide.passenger_name || popupOfferRide.customer_name || t.defaultPassenger}
+                </p>
+                <p className="text-xs text-[#7DD3FC] font-semibold mt-0.5">
+                  {t.acceptanceRateLabel(computedAcceptanceRate)}
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 text-sm">
+              <div className="bg-[#070A0F] border border-[#1F2D42] rounded-xl px-3 py-2">
+                <span className="text-xs uppercase tracking-wider text-[#7DD3FC] font-bold block">
+                  {t.toPickupShort}
+                </span>
+                <p className="font-bold text-white mt-0.5">{offerPickupText}</p>
+              </div>
+              <div className="bg-[#070A0F] border border-[#1F2D42] rounded-xl px-3 py-2">
+                <span className="text-xs uppercase tracking-wider text-[#38BDF8] font-bold block">
+                  {t.totalTripShort}
+                </span>
+                <p className="font-bold text-white mt-0.5">{offerTripText}</p>
+              </div>
+            </div>
+
+            <div className="space-y-2 text-sm text-slate-200 bg-[#070A0F] border border-[#1F2D42] rounded-2xl p-3">
+              <p className="flex items-start gap-2">
+                <MapPin className="w-4 h-4 text-[#38BDF8] shrink-0 mt-0.5" />
+                <span className="truncate">{getPickupText(popupOfferRide)}</span>
+              </p>
+              <p className="flex items-start gap-2">
+                <Navigation className="w-4 h-4 text-[#7DD3FC] shrink-0 mt-0.5" />
+                <span className="truncate">{getDropoffText(popupOfferRide)}</span>
+              </p>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => handleDeclineOffer(popupOfferRide, 'declined')}
+                className="bg-[#070A0F] hover:bg-rose-950/60 text-rose-300 border border-rose-500/40 font-extrabold py-3.5 rounded-full flex items-center justify-center gap-1.5 transition text-sm"
+              >
+                <XCircle className="w-4 h-4" />
+                {t.declineRideBtn}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => updateStatus(popupOfferRide, 'accepted')}
+                className="bg-[#38BDF8] hover:bg-[#7DD3FC] text-[#070A0F] font-extrabold py-3.5 rounded-full flex items-center justify-center gap-1.5 transition text-sm shadow-lg shadow-sky-950/70"
+              >
+                <CheckCircle2 className="w-4 h-4" />
+                {t.acceptRideBtn}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Bottom Sheet interactivo (arrastrable o tocable para bajar/subir) */}
       <div className="fixed bottom-0 inset-x-0 z-20 flex flex-col items-center px-0 sm:px-4 pb-0">
@@ -2604,107 +2834,6 @@ export default function App() {
                   )}
                 </div>
               </div>
-            ) : availableRides.length > 0 ? (
-              <div className="space-y-3">
-                <div className="flex items-center justify-between text-xs px-1">
-                  <span className="font-bold text-[#7DD3FC] uppercase tracking-wider">
-                    {t.availableRidesHeader(availableRides.length)}
-                  </span>
-                  <span className="text-xs text-slate-300">{gpsStatus}</span>
-                </div>
-
-                {availableRides.map((ride) => {
-                  const rideMetric = metricsByRideId[ride.id] || {};
-                  const pCoords = getPickupCoords(ride);
-                  const pickupApproxMiles = pCoords ? haversineMiles(driverCoords, pCoords) : null;
-                  const pickupInfoText =
-                    formatLegSummary(rideMetric.pickupLeg) ||
-                    (pickupApproxMiles != null ? `~${pickupApproxMiles} mi` : t.calculating);
-
-                  const tripInfoText =
-                    formatRideTripSummary(ride, rideMetric.tripLeg) || t.calculating;
-
-                  const pMiles = Number(rideMetric.pickupLeg?.miles ?? pickupApproxMiles ?? 0);
-                  const pMin = Number(rideMetric.pickupLeg?.minutes ?? 0);
-                  const tMiles = Number(rideMetric.tripLeg?.miles ?? ride?.distance_miles ?? 0);
-                  const tMin = Number(rideMetric.tripLeg?.minutes ?? ride?.duration_min ?? 0);
-                  const combinedText =
-                    pMiles > 0 || tMiles > 0 || pMin > 0 || tMin > 0
-                      ? `${(pMiles + tMiles).toFixed(1)} mi · ${Math.round(pMin + tMin)} min`
-                      : null;
-
-                  return (
-                    <div
-                      key={ride.id}
-                      className="bg-[#070A0F] border border-[#1F2D42] rounded-2xl p-3.5 space-y-2.5"
-                    >
-                      <div className="flex items-start justify-between gap-3">
-                        <div>
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <span className="text-xs font-bold text-[#38BDF8] uppercase">
-                              {ride.service_type || 'TRANSY'}
-                            </span>
-                            {renderPaymentBadge(ride)}
-                          </div>
-                          <h3 className="text-base font-bold text-white mt-0.5">
-                            {ride.passenger_name || ride.customer_name || t.defaultPassenger}
-                          </h3>
-                        </div>
-                        <div className="text-right">
-                          <span className="text-xs uppercase tracking-wider text-sky-300 font-bold block">
-                            {t.yourEarnings}
-                          </span>
-                          <p className="text-2xl font-black text-[#38BDF8] leading-tight">
-                            ${calcDriverEarnings(ride).toFixed(2)}
-                          </p>
-                        </div>
-                      </div>
-
-                      <div className="grid grid-cols-2 gap-2 text-sm">
-                        <div className="bg-[#0E1626] border border-[#1F2D42] rounded-xl px-3 py-2">
-                          <span className="text-xs uppercase tracking-wider text-[#7DD3FC] font-bold block">
-                            {t.toPickupShort}
-                          </span>
-                          <p className="font-bold text-white mt-0.5">{pickupInfoText}</p>
-                        </div>
-                        <div className="bg-[#0E1626] border border-[#1F2D42] rounded-xl px-3 py-2">
-                          <span className="text-xs uppercase tracking-wider text-[#38BDF8] font-bold block">
-                            {t.totalTripShort}
-                          </span>
-                          <p className="font-bold text-white mt-0.5">{tripInfoText}</p>
-                        </div>
-                      </div>
-
-                      {combinedText && (
-                        <div className="text-xs text-slate-300 bg-[#0E1626]/70 px-3 py-1.5 rounded-lg border border-[#1F2D42] flex items-center justify-between">
-                          <span className="font-semibold text-slate-200">{t.totalCombinedShort}</span>
-                          <span className="font-bold text-[#7DD3FC]">{combinedText}</span>
-                        </div>
-                      )}
-
-                      <div className="space-y-1.5 text-sm text-slate-200">
-                        <p className="flex items-start gap-2">
-                          <MapPin className="w-4 h-4 text-[#38BDF8] shrink-0 mt-0.5" />
-                          <span className="truncate">{getPickupText(ride)}</span>
-                        </p>
-                        <p className="flex items-start gap-2">
-                          <Navigation className="w-4 h-4 text-[#7DD3FC] shrink-0 mt-0.5" />
-                          <span className="truncate">{getDropoffText(ride)}</span>
-                        </p>
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() => updateStatus(ride, 'accepted')}
-                        className="w-full bg-[#38BDF8] hover:bg-[#7DD3FC] text-[#070A0F] font-extrabold py-3.5 rounded-full flex items-center justify-center gap-2 transition text-base shadow-lg shadow-sky-950/60"
-                      >
-                        <CheckCircle2 className="w-5 h-5" />
-                        {t.acceptRideBtn}
-                      </button>
-                    </div>
-                  );
-                })}
-              </div>
             ) : (
               /* Estado en reposo: "Estás en línea" o "No estás en línea" estilo Lyft Driver */
               <div className="space-y-3 py-0.5">
@@ -2743,6 +2872,11 @@ export default function App() {
                     </p>
                     <div className="flex items-center gap-2 mt-0.5 flex-wrap">
                       <span className="text-xs text-[#7DD3FC]">{gpsStatus}</span>
+                      <span className="text-slate-600">•</span>
+                      <span className="text-xs text-sky-300 font-semibold inline-flex items-center gap-0.5">
+                        <Percent className="w-3 h-3" />
+                        {computedAcceptanceRate}%
+                      </span>
                       <span className="text-slate-600">•</span>
                       {hasStripeConnected ? (
                         <span className="text-xs text-emerald-300 font-medium inline-flex items-center gap-1">
