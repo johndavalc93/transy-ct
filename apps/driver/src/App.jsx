@@ -558,6 +558,26 @@ export default function App() {
   const [regProfilePhotoPreview, setRegProfilePhotoPreview] = useState('');
   const [regVehiclePhotoFile, setRegVehiclePhotoFile] = useState(null);
   const [regVehiclePhotoPreview, setRegVehiclePhotoPreview] = useState('');
+
+  // Onboarding por pasos (1..4) y documentos legales
+  const [signupStep, setSignupStep] = useState(1);
+  const [regDob, setRegDob] = useState('');
+  const [regAddress, setRegAddress] = useState('');
+  const [regLicenseNumber, setRegLicenseNumber] = useState('');
+  const [regLicenseState, setRegLicenseState] = useState('CT');
+  const [regLicenseExpiry, setRegLicenseExpiry] = useState('');
+  const [regLicenseFrontFile, setRegLicenseFrontFile] = useState(null);
+  const [regLicenseBackFile, setRegLicenseBackFile] = useState(null);
+  const [regBackgroundConsent, setRegBackgroundConsent] = useState(false);
+
+  const [regVehicleMake, setRegVehicleMake] = useState('');
+  const [regVehicleModel, setRegVehicleModel] = useState('');
+  const [regVehicleYear, setRegVehicleYear] = useState('');
+  const [regVehicleColor, setRegVehicleColor] = useState('');
+  const [regRegistrationFile, setRegRegistrationFile] = useState(null);
+  const [regInsuranceFile, setRegInsuranceFile] = useState(null);
+  const [regInsuranceExpiry, setRegInsuranceExpiry] = useState('');
+
   const [authError, setAuthError] = useState('');
   const [submittingAuth, setSubmittingAuth] = useState(false);
 
@@ -1067,11 +1087,37 @@ export default function App() {
         if (error) throw error;
       } else {
         const fullPhone = formatFullPhone(regPhone, regCountry);
-        if (!regName.trim() || !regVehicle.trim() || !regPlate.trim() || !fullPhone) {
-          throw new Error(t.completeDriverFields);
+        const vehicleSummary = [regVehicleColor, regVehicleYear, regVehicleMake, regVehicleModel]
+          .filter(Boolean)
+          .join(' ')
+          .trim() || regVehicle.trim();
+
+        if (!regName.trim() || !regDob || !regAddress.trim() || !fullPhone) {
+          throw new Error('Completa tus datos personales en el Paso 1.');
         }
-        if (!regProfilePhotoFile || !regVehiclePhotoFile) {
-          throw new Error(t.photosRequiredSignup);
+        if (!regProfilePhotoFile) {
+          throw new Error('Sube tu foto de perfil en el Paso 1.');
+        }
+        if (
+          !regLicenseNumber.trim() ||
+          !regLicenseExpiry ||
+          !regLicenseFrontFile ||
+          !regLicenseBackFile ||
+          !regBackgroundConsent
+        ) {
+          throw new Error('Completa tu licencia, fotos y consentimiento en el Paso 2.');
+        }
+        if (
+          !regVehicleMake.trim() ||
+          !regVehicleModel.trim() ||
+          !regVehicleYear ||
+          !regPlate.trim() ||
+          !regVehiclePhotoFile ||
+          !regRegistrationFile ||
+          !regInsuranceFile ||
+          !regInsuranceExpiry
+        ) {
+          throw new Error('Completa los datos y documentos del vehículo en el Paso 3.');
         }
         if (password.length < 6) {
           throw new Error(t.passwordTooShort);
@@ -1090,7 +1136,7 @@ export default function App() {
               full_name: regName.trim(),
               phone: fullPhone,
               email: emailVal,
-              vehicle: regVehicle.trim(),
+              vehicle: vehicleSummary,
               plate: regPlate.trim().toUpperCase()
             }
           }
@@ -1098,9 +1144,21 @@ export default function App() {
         if (error) throw error;
 
         if (data?.user) {
-          const [avatarUrl, vehicleUrl] = await Promise.all([
-            uploadDriverAsset(data.user.id, regProfilePhotoFile, 'avatar'),
-            uploadDriverAsset(data.user.id, regVehiclePhotoFile, 'vehicle')
+          const uid = data.user.id;
+          const [
+            avatarUrl,
+            vehicleUrl,
+            licenseFrontUrl,
+            licenseBackUrl,
+            registrationUrl,
+            insuranceUrl
+          ] = await Promise.all([
+            uploadDriverAsset(uid, regProfilePhotoFile, 'avatar'),
+            uploadDriverAsset(uid, regVehiclePhotoFile, 'vehicle'),
+            uploadDriverAsset(uid, regLicenseFrontFile, 'license-front'),
+            uploadDriverAsset(uid, regLicenseBackFile, 'license-back'),
+            uploadDriverAsset(uid, regRegistrationFile, 'registration'),
+            uploadDriverAsset(uid, regInsuranceFile, 'insurance')
           ]);
 
           await supabase.auth.updateUser({
@@ -1111,14 +1169,31 @@ export default function App() {
           });
 
           await supabase.from('drivers').upsert({
-            id: data.user.id,
+            id: uid,
             full_name: regName.trim(),
             phone: fullPhone,
             email: emailVal,
-            vehicle: regVehicle.trim(),
+            dob: regDob,
+            address: regAddress.trim(),
+            license_number: regLicenseNumber.trim().toUpperCase(),
+            license_state: regLicenseState.trim().toUpperCase() || 'CT',
+            license_expiry: regLicenseExpiry,
+            license_front_url: licenseFrontUrl,
+            license_back_url: licenseBackUrl,
+            background_consent: true,
+            background_status: 'pending',
+            verification_status: 'pending',
+            vehicle: vehicleSummary,
+            vehicle_make: regVehicleMake.trim(),
+            vehicle_model: regVehicleModel.trim(),
+            vehicle_year: Number(regVehicleYear) || null,
+            vehicle_color: regVehicleColor.trim(),
             plate: regPlate.trim().toUpperCase(),
             photo_url: avatarUrl,
-            vehicle_photo_url: vehicleUrl
+            vehicle_photo_url: vehicleUrl,
+            registration_url: registrationUrl,
+            insurance_url: insuranceUrl,
+            insurance_expiry: regInsuranceExpiry
           });
         }
       }
@@ -1143,6 +1218,7 @@ export default function App() {
     setRatingTargetRide(null);
     setPassword('');
     setConfirmPassword('');
+    setSignupStep(1);
   };
 
   const handlePhotoUpload = async (e, kind = 'avatar') => {
@@ -2152,153 +2228,357 @@ export default function App() {
           <form onSubmit={handleAuthSubmit} className="space-y-3">
             {authMode === 'signup' && (
               <>
-                <div>
-                  <label className="block text-sm text-slate-300 mb-1">{t.fullName}</label>
-                  <input
-                    type="text"
-                    required
-                    value={regName}
-                    onChange={(e) => setRegName(e.target.value)}
-                    placeholder={t.fullNamePlaceholder}
-                    className="w-full bg-[#070A0F] border border-[#1F2D42] focus:border-[#7DD3FC] rounded-xl px-3.5 py-2.5 text-base text-white outline-none"
-                  />
+                {/* Barra de progreso de 4 pasos */}
+                <div className="space-y-1.5 pb-1">
+                  <div className="flex items-center justify-between text-xs font-bold text-[#7DD3FC]">
+                    <span>Paso {signupStep} de 4</span>
+                    <span>
+                      {signupStep === 1 && 'Datos personales'}
+                      {signupStep === 2 && 'Licencia y legal'}
+                      {signupStep === 3 && 'Vehículo y documentos'}
+                      {signupStep === 4 && 'Revisión final'}
+                    </span>
+                  </div>
+                  <div className="h-1.5 w-full rounded-full bg-[#070A0F] border border-[#1F2D42] overflow-hidden">
+                    <div
+                      className="h-full bg-[#38BDF8] transition-all duration-300"
+                      style={{ width: `${(signupStep / 4) * 100}%` }}
+                    />
+                  </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <label className="block text-sm text-slate-300 mb-1">{t.vehicleLabel}</label>
+                {/* PASO 1: Datos personales + selfie */}
+                {signupStep === 1 && (
+                  <div className="space-y-2.5">
                     <input
                       type="text"
                       required
-                      value={regVehicle}
-                      onChange={(e) => setRegVehicle(e.target.value)}
-                      placeholder={t.vehiclePlaceholder}
+                      value={regName}
+                      onChange={(e) => setRegName(e.target.value)}
+                      placeholder={t.fullNamePlaceholder}
                       className="w-full bg-[#070A0F] border border-[#1F2D42] focus:border-[#7DD3FC] rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
                     />
-                  </div>
-                  <div>
-                    <label className="block text-sm text-slate-300 mb-1">{t.plateLabel}</label>
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="block text-[11px] text-slate-400 mb-1">Fecha de nacimiento</label>
+                        <input
+                          type="date"
+                          required
+                          value={regDob}
+                          onChange={(e) => setRegDob(e.target.value)}
+                          className="w-full bg-[#070A0F] border border-[#1F2D42] rounded-xl px-2.5 py-2 text-xs text-white [color-scheme:dark]"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] text-slate-400 mb-1">{t.phoneSmsLabel}</label>
+                        <input
+                          type="tel"
+                          required
+                          value={regPhone}
+                          onChange={(e) => setRegPhone(e.target.value)}
+                          placeholder="2035550199"
+                          className="w-full bg-[#070A0F] border border-[#1F2D42] rounded-xl px-2.5 py-2 text-xs text-white"
+                        />
+                      </div>
+                    </div>
                     <input
                       type="text"
                       required
-                      value={regPlate}
-                      onChange={(e) => setRegPlate(e.target.value)}
-                      placeholder={t.platePlaceholder}
-                      className="w-full bg-[#070A0F] border border-[#1F2D42] focus:border-[#7DD3FC] rounded-xl px-3.5 py-2.5 text-sm text-white uppercase outline-none"
+                      value={regAddress}
+                      onChange={(e) => setRegAddress(e.target.value)}
+                      placeholder="Dirección completa (Calle, Ciudad, CT)"
+                      className="w-full bg-[#070A0F] border border-[#1F2D42] focus:border-[#7DD3FC] rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
+                    />
+                    <label className="cursor-pointer bg-[#070A0F] border border-[#1F2D42] hover:border-[#38BDF8]/60 rounded-xl p-2.5 flex items-center gap-2.5">
+                      {regProfilePhotoPreview ? (
+                        <img
+                          src={regProfilePhotoPreview}
+                          alt="Perfil"
+                          className="w-10 h-10 rounded-full object-cover border border-[#38BDF8]"
+                        />
+                      ) : (
+                        <div className="w-10 h-10 rounded-full bg-[#0E1626] flex items-center justify-center text-[#38BDF8]">
+                          <Camera className="w-4 h-4" />
+                        </div>
+                      )}
+                      <div className="min-w-0">
+                        <span className="text-xs font-bold text-slate-200 block">{t.profilePhotoReq}</span>
+                        <span className="text-xs text-[#7DD3FC]">
+                          {regProfilePhotoFile ? t.photoSelected : t.pickPhotoBtn}
+                        </span>
+                      </div>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={(e) => {
+                          const f = e.target.files?.[0] || null;
+                          setRegProfilePhotoFile(f);
+                          setRegProfilePhotoPreview(f ? URL.createObjectURL(f) : '');
+                        }}
+                        className="hidden"
+                      />
+                    </label>
+                  </div>
+                )}
+
+                {/* PASO 2: Licencia de conducir y background check */}
+                {signupStep === 2 && (
+                  <div className="space-y-2.5">
+                    <div className="grid grid-cols-3 gap-2">
+                      <input
+                        type="text"
+                        required
+                        value={regLicenseNumber}
+                        onChange={(e) => setRegLicenseNumber(e.target.value)}
+                        placeholder="N.º de licencia"
+                        className="col-span-2 bg-[#070A0F] border border-[#1F2D42] rounded-xl px-3 py-2.5 text-sm text-white uppercase"
+                      />
+                      <input
+                        type="text"
+                        required
+                        maxLength={2}
+                        value={regLicenseState}
+                        onChange={(e) => setRegLicenseState(e.target.value.toUpperCase())}
+                        placeholder="CT"
+                        className="bg-[#070A0F] border border-[#1F2D42] rounded-xl px-3 py-2.5 text-sm text-white uppercase text-center"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] text-slate-400 mb-1">Vencimiento de licencia</label>
+                      <input
+                        type="date"
+                        required
+                        value={regLicenseExpiry}
+                        onChange={(e) => setRegLicenseExpiry(e.target.value)}
+                        className="w-full bg-[#070A0F] border border-[#1F2D42] rounded-xl px-3 py-2 text-xs text-white [color-scheme:dark]"
+                      />
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <label className="cursor-pointer bg-[#070A0F] border border-[#1F2D42] rounded-xl p-2.5 text-center">
+                        <span className="text-xs font-bold text-slate-200 block">Licencia (Frente)</span>
+                        <span className="text-[11px] text-[#7DD3FC]">
+                          {regLicenseFrontFile ? 'Lista' : 'Subir foto'}
+                        </span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          onChange={(e) => setRegLicenseFrontFile(e.target.files?.[0] || null)}
+                          className="hidden"
+                        />
+                      </label>
+                      <label className="cursor-pointer bg-[#070A0F] border border-[#1F2D42] rounded-xl p-2.5 text-center">
+                        <span className="text-xs font-bold text-slate-200 block">Licencia (Reverso)</span>
+                        <span className="text-[11px] text-[#7DD3FC]">
+                          {regLicenseBackFile ? 'Lista' : 'Subir foto'}
+                        </span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          onChange={(e) => setRegLicenseBackFile(e.target.files?.[0] || null)}
+                          className="hidden"
+                        />
+                      </label>
+                    </div>
+                    <label className="flex items-start gap-2.5 bg-[#070A0F] border border-[#1F2D42] rounded-xl p-3 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={regBackgroundConsent}
+                        onChange={(e) => setRegBackgroundConsent(e.target.checked)}
+                        className="mt-0.5 accent-[#38BDF8]"
+                      />
+                      <span className="text-xs text-slate-300 leading-snug">
+                        Autorizo la verificación de antecedentes (background check) y el uso de mis documentos para operar en Transy. El SSN y los datos bancarios se validarán de forma segura en Stripe Connect.
+                      </span>
+                    </label>
+                  </div>
+                )}
+
+                {/* PASO 3: Vehículo, registro y seguro */}
+                {signupStep === 3 && (
+                  <div className="space-y-2.5">
+                    <div className="grid grid-cols-2 gap-2">
+                      <input
+                        type="text"
+                        required
+                        value={regVehicleMake}
+                        onChange={(e) => setRegVehicleMake(e.target.value)}
+                        placeholder="Marca (ej. Mazda)"
+                        className="bg-[#070A0F] border border-[#1F2D42] rounded-xl px-3 py-2.5 text-sm text-white"
+                      />
+                      <input
+                        type="text"
+                        required
+                        value={regVehicleModel}
+                        onChange={(e) => setRegVehicleModel(e.target.value)}
+                        placeholder="Modelo (ej. Mazda 3)"
+                        className="bg-[#070A0F] border border-[#1F2D42] rounded-xl px-3 py-2.5 text-sm text-white"
+                      />
+                    </div>
+                    <div className="grid grid-cols-3 gap-2">
+                      <input
+                        type="number"
+                        required
+                        min="2005"
+                        max="2027"
+                        value={regVehicleYear}
+                        onChange={(e) => setRegVehicleYear(e.target.value)}
+                        placeholder="Año"
+                        className="bg-[#070A0F] border border-[#1F2D42] rounded-xl px-3 py-2.5 text-sm text-white"
+                      />
+                      <input
+                        type="text"
+                        required
+                        value={regVehicleColor}
+                        onChange={(e) => setRegVehicleColor(e.target.value)}
+                        placeholder="Color"
+                        className="bg-[#070A0F] border border-[#1F2D42] rounded-xl px-3 py-2.5 text-sm text-white"
+                      />
+                      <input
+                        type="text"
+                        required
+                        value={regPlate}
+                        onChange={(e) => setRegPlate(e.target.value)}
+                        placeholder="Placa"
+                        className="bg-[#070A0F] border border-[#1F2D42] rounded-xl px-3 py-2.5 text-sm text-white uppercase"
+                      />
+                    </div>
+                    <div className="grid grid-cols-3 gap-2">
+                      <label className="cursor-pointer bg-[#070A0F] border border-[#1F2D42] rounded-xl p-2 text-center">
+                        <span className="text-[11px] font-bold text-slate-200 block">Foto auto</span>
+                        <span className="text-[10px] text-[#7DD3FC]">
+                          {regVehiclePhotoFile ? 'Lista' : 'Subir'}
+                        </span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          onChange={(e) => {
+                            const f = e.target.files?.[0] || null;
+                            setRegVehiclePhotoFile(f);
+                            setRegVehiclePhotoPreview(f ? URL.createObjectURL(f) : '');
+                          }}
+                          className="hidden"
+                        />
+                      </label>
+                      <label className="cursor-pointer bg-[#070A0F] border border-[#1F2D42] rounded-xl p-2 text-center">
+                        <span className="text-[11px] font-bold text-slate-200 block">Registro</span>
+                        <span className="text-[10px] text-[#7DD3FC]">
+                          {regRegistrationFile ? 'Lista' : 'Subir'}
+                        </span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          onChange={(e) => setRegRegistrationFile(e.target.files?.[0] || null)}
+                          className="hidden"
+                        />
+                      </label>
+                      <label className="cursor-pointer bg-[#070A0F] border border-[#1F2D42] rounded-xl p-2 text-center">
+                        <span className="text-[11px] font-bold text-slate-200 block">Seguro</span>
+                        <span className="text-[10px] text-[#7DD3FC]">
+                          {regInsuranceFile ? 'Lista' : 'Subir'}
+                        </span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          onChange={(e) => setRegInsuranceFile(e.target.files?.[0] || null)}
+                          className="hidden"
+                        />
+                      </label>
+                    </div>
+                    <div>
+                      <label className="block text-[11px] text-slate-400 mb-1">Vencimiento del seguro</label>
+                      <input
+                        type="date"
+                        required
+                        value={regInsuranceExpiry}
+                        onChange={(e) => setRegInsuranceExpiry(e.target.value)}
+                        className="w-full bg-[#070A0F] border border-[#1F2D42] rounded-xl px-3 py-2 text-xs text-white [color-scheme:dark]"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {/* PASO 4: Cuenta (correo/clave) y revisión */}
+                {signupStep === 4 && (
+                  <div className="space-y-2.5">
+                    <div className="bg-[#070A0F] border border-[#1F2D42] rounded-xl p-3 text-xs text-slate-300 space-y-1">
+                      <p><strong className="text-white">Conductor:</strong> {regName} ({regPhone})</p>
+                      <p><strong className="text-white">Licencia:</strong> {regLicenseNumber} ({regLicenseState})</p>
+                      <p><strong className="text-white">Vehículo:</strong> {regVehicleColor} {regVehicleYear} {regVehicleMake} {regVehicleModel} • {regPlate}</p>
+                      <p className="text-[#7DD3FC]">
+                        Al crear la cuenta podrás conectar tu banco o tarjeta de débito (y SSN fiscal) de forma segura en Stripe Connect.
+                      </p>
+                    </div>
+                    <input
+                      type="text"
+                      required
+                      value={identifier}
+                      onChange={(e) => setIdentifier(e.target.value)}
+                      placeholder={t.identifierPlaceholder}
+                      className="w-full bg-[#070A0F] border border-[#1F2D42] rounded-xl px-3.5 py-2.5 text-sm text-white"
+                    />
+                    <input
+                      type={showPassword ? 'text' : 'password'}
+                      required
+                      minLength={6}
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder={t.passwordPlaceholder}
+                      className="w-full bg-[#070A0F] border border-[#1F2D42] rounded-xl px-3.5 py-2.5 text-sm text-white"
+                    />
+                    <input
+                      type={showConfirmPassword ? 'text' : 'password'}
+                      required
+                      minLength={6}
+                      value={confirmPassword}
+                      onChange={(e) => setConfirmPassword(e.target.value)}
+                      placeholder={t.confirmPasswordPlaceholder}
+                      className="w-full bg-[#070A0F] border border-[#1F2D42] rounded-xl px-3.5 py-2.5 text-sm text-white"
                     />
                   </div>
-                </div>
+                )}
 
-                <div>
-                  <label className="block text-sm text-slate-300 mb-1">{t.phoneSmsLabel}</label>
-                  <div className="flex gap-2">
-                    <select
-                      value={regCountry}
-                      onChange={(e) => setRegCountry(e.target.value)}
-                      className="bg-[#070A0F] border border-[#1F2D42] focus:border-[#7DD3FC] rounded-xl px-2 py-2.5 text-xs text-white outline-none shrink-0"
+                {/* Navegación de pasos */}
+                <div className="flex gap-2 pt-1">
+                  {signupStep > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => setSignupStep((s) => Math.max(1, s - 1))}
+                      className="px-4 py-3 rounded-2xl bg-[#070A0F] border border-[#1F2D42] text-sm font-bold text-slate-300"
                     >
-                      {COUNTRY_CODES.map((c) => (
-                        <option key={c.code} value={c.code}>
-                          {c.label}
-                        </option>
-                      ))}
-                    </select>
-                    <input
-                      type="tel"
-                      required
-                      value={regPhone}
-                      onChange={(e) => setRegPhone(e.target.value)}
-                      placeholder="2035550199"
-                      className="w-full bg-[#070A0F] border border-[#1F2D42] focus:border-[#7DD3FC] rounded-xl px-3.5 py-2.5 text-base text-white outline-none"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-2">
-                  <label className="cursor-pointer bg-[#070A0F] border border-[#1F2D42] hover:border-[#38BDF8]/60 rounded-xl p-2.5 flex items-center gap-2.5 transition">
-                    {regProfilePhotoPreview ? (
-                      <img
-                        src={regProfilePhotoPreview}
-                        alt="Perfil"
-                        className="w-10 h-10 rounded-full object-cover object-[50%_75%] border border-[#38BDF8] shrink-0"
-                      />
-                    ) : (
-                      <div className="w-10 h-10 rounded-full bg-[#0E1626] border border-[#1F2D42] flex items-center justify-center text-[#38BDF8] shrink-0">
-                        <Camera className="w-4 h-4" />
-                      </div>
-                    )}
-                    <div className="min-w-0">
-                      <span className="text-xs font-bold text-slate-200 block truncate">
-                        {t.profilePhotoReq}
-                      </span>
-                      <span className="text-xs text-[#7DD3FC] block truncate">
-                        {regProfilePhotoFile ? t.photoSelected : t.pickPhotoBtn}
-                      </span>
-                    </div>
-                    <input
-                      type="file"
-                      accept="image/*"
-                      required
-                      onChange={(e) => {
-                        const f = e.target.files?.[0] || null;
-                        setRegProfilePhotoFile(f);
-                        setRegProfilePhotoPreview(f ? URL.createObjectURL(f) : '');
-                      }}
-                      className="hidden"
-                    />
-                  </label>
-
-                  <label className="cursor-pointer bg-[#070A0F] border border-[#1F2D42] hover:border-[#38BDF8]/60 rounded-xl p-2.5 flex items-center gap-2.5 transition">
-                    {regVehiclePhotoPreview ? (
-                      <img
-                        src={regVehiclePhotoPreview}
-                        alt="Vehículo"
-                        className="w-10 h-10 rounded-lg object-cover border border-[#7DD3FC] shrink-0"
-                      />
-                    ) : (
-                      <div className="w-10 h-10 rounded-lg bg-[#0E1626] border border-[#1F2D42] flex items-center justify-center text-[#7DD3FC] shrink-0">
-                        <ImageIcon className="w-4 h-4" />
-                      </div>
-                    )}
-                    <div className="min-w-0">
-                      <span className="text-xs font-bold text-slate-200 block truncate">
-                        {t.vehiclePhotoReq}
-                      </span>
-                      <span className="text-xs text-[#7DD3FC] block truncate">
-                        {regVehiclePhotoFile ? t.photoSelected : t.pickPhotoBtn}
-                      </span>
-                    </div>
-                    <input
-                      type="file"
-                      accept="image/*"
-                      required
-                      onChange={(e) => {
-                        const f = e.target.files?.[0] || null;
-                        setRegVehiclePhotoFile(f);
-                        setRegVehiclePhotoPreview(f ? URL.createObjectURL(f) : '');
-                      }}
-                      className="hidden"
-                    />
-                  </label>
+                      Atrás
+                    </button>
+                  )}
+                  {signupStep < 4 ? (
+                    <button
+                      type="button"
+                      onClick={() => setSignupStep((s) => Math.min(4, s + 1))}
+                      className="flex-1 bg-[#38BDF8] hover:bg-[#7DD3FC] text-[#070A0F] font-extrabold py-3 rounded-2xl text-sm"
+                    >
+                      Siguiente paso
+                    </button>
+                  ) : (
+                    <button
+                      type="submit"
+                      disabled={submittingAuth || passwordsMismatch}
+                      className="flex-1 bg-[#38BDF8] hover:bg-[#7DD3FC] disabled:opacity-50 text-[#070A0F] font-extrabold py-3 rounded-2xl text-sm"
+                    >
+                      {submittingAuth ? t.processing : t.signupBtn}
+                    </button>
+                  )}
                 </div>
               </>
             )}
 
-            <div>
-              <label className="block text-sm text-slate-300 mb-1">{t.identifierLabel}</label>
-              <input
-                type="text"
-                required
-                value={identifier}
-                onChange={(e) => setIdentifier(e.target.value)}
-                placeholder={t.identifierPlaceholder}
-                className="w-full bg-[#070A0F] border border-[#1F2D42] focus:border-[#7DD3FC] rounded-xl px-3.5 py-2.5 text-base text-white outline-none"
-              />
-            </div>
-
-            <div>
-              <label className="block text-sm text-slate-300 mb-1">{t.passwordLabel}</label>
-              <div className="relative">
+            {authMode === 'login' && (
+              <>
+                <input
+                  type="text"
+                  required
+                  value={identifier}
+                  onChange={(e) => setIdentifier(e.target.value)}
+                  placeholder={t.identifierPlaceholder}
+                  className="w-full bg-[#070A0F] border border-[#1F2D42] rounded-xl px-3.5 py-2.5 text-base text-white"
+                />
                 <input
                   type={showPassword ? 'text' : 'password'}
                   required
@@ -2306,51 +2586,16 @@ export default function App() {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder={t.passwordPlaceholder}
-                  className="w-full bg-[#070A0F] border border-[#1F2D42] focus:border-[#7DD3FC] rounded-xl pl-3.5 pr-11 py-2.5 text-base text-white outline-none"
+                  className="w-full bg-[#070A0F] border border-[#1F2D42] rounded-xl px-3.5 py-2.5 text-base text-white"
                 />
                 <button
-                  type="button"
-                  onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-200 transition"
+                  type="submit"
+                  disabled={submittingAuth}
+                  className="w-full bg-[#38BDF8] hover:bg-[#7DD3FC] disabled:opacity-50 text-[#070A0F] font-extrabold py-3.5 rounded-2xl text-base"
                 >
-                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  {submittingAuth ? t.processing : t.loginBtn}
                 </button>
-              </div>
-            </div>
-
-            {authMode === 'signup' && (
-              <div>
-                <label className="block text-sm text-slate-300 mb-1">{t.confirmPasswordLabel}</label>
-                <div className="relative">
-                  <input
-                    type={showConfirmPassword ? 'text' : 'password'}
-                    required
-                    minLength={6}
-                    value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
-                    placeholder={t.confirmPasswordPlaceholder}
-                    className={`w-full bg-[#070A0F] border rounded-xl pl-3.5 pr-11 py-2.5 text-base text-white outline-none ${
-                      passwordsMismatch
-                        ? 'border-rose-500 focus:border-rose-500'
-                        : 'border-[#1F2D42] focus:border-[#7DD3FC]'
-                    }`}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowConfirmPassword(!showConfirmPassword)}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-200 transition"
-                  >
-                    {showConfirmPassword ? (
-                      <EyeOff className="w-4 h-4" />
-                    ) : (
-                      <Eye className="w-4 h-4" />
-                    )}
-                  </button>
-                </div>
-                {passwordsMismatch && (
-                  <p className="text-xs text-rose-400 mt-1">{t.passwordsMismatch}</p>
-                )}
-              </div>
+              </>
             )}
 
             {authError && (
@@ -2358,18 +2603,6 @@ export default function App() {
                 {authError}
               </p>
             )}
-
-            <button
-              type="submit"
-              disabled={submittingAuth || passwordsMismatch}
-              className="w-full bg-[#38BDF8] hover:bg-[#7DD3FC] disabled:opacity-50 text-[#070A0F] font-extrabold py-3.5 rounded-2xl transition shadow-lg shadow-sky-950/70 text-base"
-            >
-              {submittingAuth
-                ? t.processing
-                : authMode === 'login'
-                ? t.loginBtn
-                : t.signupBtn}
-            </button>
           </form>
         </div>
       </div>
