@@ -1,18 +1,28 @@
 import Stripe from 'stripe';
 import { createClient } from '@supabase/supabase-js';
 
-const stripe = new Stripe(process.env.STRIPE_SECRET_KEY);
-const supabaseAdmin = createClient(
-  process.env.VITE_SUPABASE_URL,
-  process.env.SUPABASE_SERVICE_ROLE_KEY
-);
-
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Method not allowed' });
   }
 
   try {
+    const stripeSecretKey = process.env.STRIPE_SECRET_KEY;
+    const supabaseUrl = process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL;
+    const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+    if (!stripeSecretKey) {
+      return res.status(500).json({ error: 'Falta STRIPE_SECRET_KEY en Vercel.' });
+    }
+    if (!supabaseUrl || !serviceRoleKey) {
+      return res.status(500).json({
+        error: 'Faltan VITE_SUPABASE_URL o SUPABASE_SERVICE_ROLE_KEY en Vercel.'
+      });
+    }
+
+    const stripe = new Stripe(stripeSecretKey);
+    const supabaseAdmin = createClient(supabaseUrl, serviceRoleKey);
+
     const { driver_id, email, return_url } = req.body || {};
 
     if (!driver_id) {
@@ -24,31 +34,50 @@ export default async function handler(req, res) {
       .from('drivers')
       .select('stripe_account_id, email')
       .eq('id', driver_id)
-      .single();
+      .maybeSingle();
 
     if (driverErr) {
-      throw new Error(driverErr.message || 'No se encontró el perfil del conductor.');
+      return res.status(500).json({
+        error: driverErr.message || 'Error consultando el perfil del conductor.'
+      });
+    }
+
+    if (!driver) {
+      return res.status(404).json({ error: 'No se encontró el perfil del conductor.' });
     }
 
     let accountId = driver?.stripe_account_id;
 
     // 2. Si no tiene cuenta Express, crearla y guardarla en Supabase
     if (!accountId) {
-      const account = await stripe.accounts.create({
+      const rawEmail = String(email || driver?.email || '').trim();
+      const isValidEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawEmail);
+
+      const accountParams = {
         type: 'express',
         country: 'US',
-        email: email || driver?.email || undefined,
         capabilities: {
           transfers: { requested: true }
         }
-      });
+      };
 
+      if (isValidEmail) {
+        accountParams.email = rawEmail;
+      }
+
+      const account = await stripe.accounts.create(accountParams);
       accountId = account.id;
 
-      await supabaseAdmin
+      const { error: updateErr } = await supabaseAdmin
         .from('drivers')
         .update({ stripe_account_id: accountId })
         .eq('id', driver_id);
+
+      if (updateErr) {
+        return res.status(500).json({
+          error: `Cuenta Stripe creada (${accountId}), pero falló guardar en Supabase: ${updateErr.message}`
+        });
+      }
     }
 
     // 3. Generar el enlace seguro de Stripe para agregar banco o tarjeta de débito
