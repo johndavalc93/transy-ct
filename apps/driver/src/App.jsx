@@ -1406,7 +1406,7 @@ export default function App() {
   };
 
   // -------------------------------------------------------------------------
-  // Mapa (CartoDB Dark Matter), rutas OSRM, llegada automática GPS y cronómetro
+  // Mapa (ArcGIS World Dark Gray Base), rutas OSRM, llegada automática y reloj
   // -------------------------------------------------------------------------
   const activeRide = rides.find(
     (r) =>
@@ -1575,14 +1575,9 @@ export default function App() {
         attributionControl: false,
       }).setView(driverCoords, 14);
 
-      // CartoDB Dark Matter con nombres de calles, avenidas y barrios
       L.tileLayer(
-        'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
-        {
-          subdomains: 'abcd',
-          maxZoom: 20,
-          attribution: '&copy; OpenStreetMap &copy; CARTO'
-        }
+        'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',
+        { maxZoom: 16 }
       ).addTo(mapInstanceRef.current);
 
       driverMarkerRef.current = L.marker(driverCoords, { icon: carMarkerIcon })
