@@ -1046,7 +1046,7 @@ export default function App() {
   }, []);
 
   // -------------------------------------------------------------------------
-  // Mapa (CartoDB Dark Matter), rutas OSRM y ubicación GPS automática
+  // Mapa (ArcGIS World Dark Gray Base), rutas OSRM y ubicación GPS automática
   // -------------------------------------------------------------------------
   const applyPickupPinLocation = async (lat, lng, fillIfEmpty = false) => {
     setPickupCoords({ lat, lng });
@@ -1147,14 +1147,9 @@ export default function App() {
       14
     );
 
-    // CartoDB Dark Matter con nombres de calles, avenidas y zonas
     L.tileLayer(
-      'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
-      {
-        subdomains: 'abcd',
-        maxZoom: 20,
-        attribution: '&copy; OpenStreetMap &copy; CARTO'
-      }
+      'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',
+      { maxZoom: 16 }
     ).addTo(map);
 
     map.on('click', (e) => {
