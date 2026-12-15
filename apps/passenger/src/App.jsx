@@ -52,6 +52,35 @@ L.Icon.Default.mergeOptions({
 const vapidPublicKey = import.meta.env.VITE_VAPID_PUBLIC_KEY;
 const WAIT_LIMIT_SECONDS = 300; // 5 minutos de espera cuando el conductor llega al punto
 
+const PRICING_CONFIG = {
+  discountVsUberLyft: 0.15, // 15% más barato que Uber/Lyft
+  platformFeeRate: 0.15,    // 15% Transy • 85% conductor
+  minFare: 8.5,
+};
+
+// Función reutilizable para calcular precio con descuento y ahorro estimado
+const getTierPricing = (tier, routeStats) => {
+  if (!routeStats || !Number(routeStats.miles) || !Number(routeStats.minutes)) {
+    return null;
+  }
+  const marketFare = Math.max(
+    PRICING_CONFIG.minFare,
+    tier.base + routeStats.miles * tier.perMile + routeStats.minutes * tier.perMin
+  );
+  const transyFare = Math.max(
+    PRICING_CONFIG.minFare,
+    +(marketFare * (1 - PRICING_CONFIG.discountVsUberLyft)).toFixed(2)
+  );
+  const savings = Math.max(0, +(marketFare - transyFare).toFixed(2));
+  const driverEarnings = +(transyFare * (1 - PRICING_CONFIG.platformFeeRate)).toFixed(2);
+  return {
+    marketFare: +marketFare.toFixed(2),
+    transyFare,
+    savings,
+    driverEarnings,
+  };
+};
+
 const DRIVER_PHONE = '';
 const DRIVER_PROFILE = {
   name: '',
@@ -1333,6 +1362,7 @@ export default function App() {
           const miles = +(route.distance * 0.000621371).toFixed(1);
           const minutes = Math.max(3, Math.round(route.duration / 60));
           setRouteStats({ miles, minutes });
+          setSheetState('expanded');
 
           if (mapInstance.current && layerGroup.current) {
             layerGroup.current.clearLayers();
@@ -1597,7 +1627,6 @@ export default function App() {
       const typedTrimmed = query.trim();
       const normalizedQuery = normalizeSearchQuery(typedTrimmed);
 
-      // Timeout corto para que nunca se quede pegado esperando
       const withTimeout = (promise, ms = 2500) =>
         Promise.race([
           promise,
@@ -1605,7 +1634,6 @@ export default function App() {
         ]);
 
       try {
-        // 1. Photon primero (mucho más rápido para autocompletar negocios y calles)
         const photonItems = await withTimeout(
           queryPhotonFallback(normalizedQuery, normalizedQuery),
           2500
@@ -1613,7 +1641,6 @@ export default function App() {
 
         let finalItems = Array.isArray(photonItems) ? photonItems : [];
 
-        // 2. Solo si Photon devolvió pocos resultados, consulta Nominatim con timeout corto
         if (finalItems.length < 3) {
           const nominatimRaw = await withTimeout(
             queryNominatim(normalizedQuery, true),
@@ -1625,7 +1652,6 @@ export default function App() {
           finalItems = [...finalItems, ...nominatimItems];
         }
 
-        // Eliminar duplicados cercanos
         const unique = [];
         for (const item of finalItems) {
           const exists = unique.some(
@@ -1755,8 +1781,8 @@ export default function App() {
 
   const calculatePrice = (tier) => {
     if (!hasCalculatedQuote) return null;
-    const raw = tier.base + routeStats.miles * tier.perMile + routeStats.minutes * tier.perMin;
-    return raw.toFixed(2);
+    const quote = getTierPricing(tier, routeStats);
+    return quote ? quote.transyFare.toFixed(2) : null;
   };
 
   const formatScheduleText = (scheduledFlag, dateVal, timeVal) => {
@@ -1808,11 +1834,14 @@ export default function App() {
           : { miles: 9.8, minutes: 18 };
 
       const tierObj = t.tiers.find((item) => item.id === selectedTier) || t.tiers[0];
-      const fare = +(
-        tierObj.base +
-        activeRoute.miles * tierObj.perMile +
-        activeRoute.minutes * tierObj.perMin
-      ).toFixed(2);
+      const pricing = getTierPricing(tierObj, activeRoute);
+      const fare = pricing
+        ? pricing.transyFare
+        : +(
+            tierObj.base +
+            activeRoute.miles * tierObj.perMile +
+            activeRoute.minutes * tierObj.perMin
+          ).toFixed(2);
 
       if (paymentMode === 'online') {
         const controller = new AbortController();
@@ -2794,199 +2823,168 @@ export default function App() {
               </div>
             ) : (
               <div className="space-y-3">
-                {/* Título + cotización */}
+                {/* Título + resumen de ruta y ahorro */}
                 <div className="flex items-center justify-between gap-2">
-                  <h2 className="text-2xl font-extrabold text-white tracking-tight">
-                    {t.whereToTitle}
-                  </h2>
+                  <div>
+                    <h2 className="text-xl font-extrabold text-white tracking-tight leading-none">
+                      {t.whereToTitle}
+                    </h2>
+                    {hasCalculatedQuote && (
+                      <p className="text-[11px] text-emerald-400 font-semibold mt-1">
+                        {lang === 'es'
+                          ? `${Math.round(PRICING_CONFIG.discountVsUberLyft * 100)}% más barato que Uber/Lyft`
+                          : `${Math.round(PRICING_CONFIG.discountVsUberLyft * 100)}% cheaper than Uber/Lyft`}
+                      </p>
+                    )}
+                  </div>
                   {hasCalculatedQuote ? (
-                    <span className="text-xs font-bold text-[#60A5FA] bg-blue-950/80 border border-blue-800/60 px-2.5 py-1 rounded-full">
+                    <span className="text-xs font-bold text-[#60A5FA] bg-blue-950/90 border border-blue-700/60 px-3 py-1 rounded-full shrink-0">
                       {routeStats.miles} mi • {routeStats.minutes} min
                     </span>
                   ) : (
                     calculatingQuote && (
-                      <span className="text-xs text-blue-300">{t.calculatingRoute}</span>
+                      <span className="text-xs text-blue-300 animate-pulse">
+                        {t.calculatingRoute}
+                      </span>
                     )
                   )}
                 </div>
 
-                {/* 1. Primero: Ubicación del pasajero / Dirección de recogida */}
-                <div className="relative">
-                  <div className="flex items-center bg-[#05070B] border border-[#1E293B] rounded-2xl px-3.5 py-3 focus-within:border-[#3B82F6]">
-                    <MapPin className="w-4 h-4 text-[#3B82F6] mr-2.5 shrink-0" />
-                    <input
-                      type="text"
-                      value={pickupText}
-                      onChange={(e) => searchAddress(e.target.value, 'pickup')}
-                      onBlur={() => {
-                        setTimeout(() => {
-                          setPickupSuggestions([]);
-                        }, 180);
-                      }}
-                      placeholder={t.pickupPlaceholder}
-                      className="bg-transparent w-full text-base text-white placeholder-slate-400 focus:outline-none"
-                    />
-                    {pickupText && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setPickupText('');
-                          setHasPickupSelected(false);
-                          setPickupSuggestions([]);
-                        }}
-                        className="text-slate-400 hover:text-white ml-1"
-                      >
-                        <X className="w-4 h-4" />
-                      </button>
-                    )}
-                  </div>
-                  {searchingField === 'pickup' && (
-                    <div className="text-xs text-slate-400 mt-1 px-1">{t.searchingAddr}</div>
-                  )}
-                  {pickupSuggestions.length > 0 && (
-                    <div className="absolute left-0 right-0 mt-1.5 bg-[#0B1220] border border-[#1E293B] rounded-2xl shadow-2xl z-40 overflow-hidden max-h-48 overflow-y-auto">
-                      {pickupSuggestions.map((item, idx) => (
+                {/* Bloque unificado de Origen + Destino con línea conectora */}
+                <div className="relative bg-[#05070B] border border-[#1E293B] rounded-2xl p-3 space-y-2.5 shadow-lg shadow-black/40">
+                  <div className="absolute left-[23px] top-[34px] bottom-[34px] w-[2px] bg-gradient-to-b from-[#3B82F6] to-[#60A5FA]/50 pointer-events-none" />
+
+                  {/* Pickup */}
+                  <div className="relative">
+                    <div className="flex items-center bg-[#0B1220] border border-[#1E293B] focus-within:border-[#3B82F6] rounded-xl px-3 py-2.5 transition">
+                      <div className="w-3 h-3 rounded-full bg-[#3B82F6] ring-4 ring-[#3B82F6]/20 mr-3 shrink-0" />
+                      <input
+                        type="text"
+                        value={pickupText}
+                        onChange={(e) => searchAddress(e.target.value, 'pickup')}
+                        onFocus={() => setSheetState('expanded')}
+                        onBlur={() => setTimeout(() => setPickupSuggestions([]), 180)}
+                        placeholder={t.pickupPlaceholder}
+                        className="bg-transparent w-full text-sm text-white placeholder-slate-400 focus:outline-none"
+                      />
+                      {pickupText && (
                         <button
-                          key={idx}
                           type="button"
-                          onMouseDown={(e) => e.preventDefault()}
                           onClick={() => {
-                            setPickupText(item.label);
-                            setPickupCoords({ lat: item.lat, lng: item.lng });
-                            setHasPickupSelected(true);
+                            setPickupText('');
+                            setHasPickupSelected(false);
                             setPickupSuggestions([]);
                           }}
-                          className="w-full text-left px-3.5 py-2.5 hover:bg-[#1E293B] border-b border-[#1E293B]/60 last:border-0 flex items-start gap-2.5"
+                          className="text-slate-400 hover:text-white ml-1"
                         >
-                          <MapPin className="w-4 h-4 text-[#3B82F6] shrink-0 mt-0.5" />
-                          <div className="min-w-0">
-                            <div className="text-sm font-semibold text-white truncate">
-                              {item.title}
-                            </div>
-                            {item.subtitle && (
-                              <div className="text-xs text-slate-400 truncate">
-                                {item.subtitle}
-                              </div>
-                            )}
-                          </div>
+                          <X className="w-4 h-4" />
                         </button>
-                      ))}
+                      )}
                     </div>
-                  )}
-                </div>
-
-                {/* 2. Después: ¿A dónde vas? (Destino) */}
-                <div className="relative">
-                  <div className="flex items-center bg-[#05070B] border-2 border-[#3B82F6] rounded-2xl px-3.5 py-3 shadow-lg shadow-blue-950/40">
-                    <Search className="w-4 h-4 text-[#60A5FA] mr-2.5 shrink-0" />
-                    <input
-                      type="text"
-                      value={dropoffText}
-                      onChange={(e) => searchAddress(e.target.value, 'dropoff')}
-                      onBlur={() => {
-                        setTimeout(() => {
-                          setDropoffSuggestions([]);
-                        }, 180);
-                      }}
-                      placeholder={t.dropoffPlaceholder}
-                      className="bg-transparent w-full text-base font-medium text-white placeholder-slate-400 focus:outline-none"
-                    />
-                    {dropoffText && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setDropoffText('');
-                          setHasDropoffSelected(false);
-                          setDropoffSuggestions([]);
-                        }}
-                        className="text-slate-400 hover:text-white ml-1"
-                      >
-                        <X className="w-4 h-4" />
-                      </button>
+                    {searchingField === 'pickup' && (
+                      <div className="text-xs text-slate-400 mt-1 px-1">{t.searchingAddr}</div>
+                    )}
+                    {pickupSuggestions.length > 0 && (
+                      <div className="absolute left-0 right-0 mt-1.5 bg-[#0B1220] border border-[#1E293B] rounded-2xl shadow-2xl z-40 overflow-hidden max-h-48 overflow-y-auto">
+                        {pickupSuggestions.map((item, idx) => (
+                          <button
+                            key={idx}
+                            type="button"
+                            onMouseDown={(e) => e.preventDefault()}
+                            onClick={() => {
+                              setPickupText(item.label);
+                              setPickupCoords({ lat: item.lat, lng: item.lng });
+                              setHasPickupSelected(true);
+                              setPickupSuggestions([]);
+                            }}
+                            className="w-full text-left px-3.5 py-2.5 hover:bg-[#1E293B] border-b border-[#1E293B]/60 last:border-0 flex items-start gap-2.5"
+                          >
+                            <MapPin className="w-4 h-4 text-[#3B82F6] shrink-0 mt-0.5" />
+                            <div className="min-w-0">
+                              <div className="text-sm font-semibold text-white truncate">
+                                {item.title}
+                              </div>
+                              {item.subtitle && (
+                                <div className="text-xs text-slate-400 truncate">
+                                  {item.subtitle}
+                                </div>
+                              )}
+                            </div>
+                          </button>
+                        ))}
+                      </div>
                     )}
                   </div>
-                  {searchingField === 'dropoff' && (
-                    <div className="text-xs text-slate-400 mt-1 px-1">{t.searchingAddr}</div>
-                  )}
-                  {dropoffSuggestions.length > 0 && (
-                    <div className="absolute left-0 right-0 mt-1.5 bg-[#0B1220] border border-[#1E293B] rounded-2xl shadow-2xl z-40 overflow-hidden max-h-52 overflow-y-auto">
-                      {dropoffSuggestions.map((item, idx) => (
+
+                  {/* Dropoff */}
+                  <div className="relative">
+                    <div className="flex items-center bg-[#0B1220] border-2 border-[#3B82F6] rounded-xl px-3 py-2.5 shadow-md shadow-blue-950/50 transition">
+                      <div className="w-3 h-3 rounded-sm bg-[#60A5FA] ring-4 ring-[#60A5FA]/20 mr-3 shrink-0" />
+                      <input
+                        type="text"
+                        value={dropoffText}
+                        onChange={(e) => searchAddress(e.target.value, 'dropoff')}
+                        onFocus={() => setSheetState('expanded')}
+                        onBlur={() => setTimeout(() => setDropoffSuggestions([]), 180)}
+                        placeholder={t.dropoffPlaceholder}
+                        className="bg-transparent w-full text-sm font-semibold text-white placeholder-slate-400 focus:outline-none"
+                      />
+                      {dropoffText && (
                         <button
-                          key={idx}
                           type="button"
-                          onMouseDown={(e) => e.preventDefault()}
                           onClick={() => {
-                            setDropoffText(item.label);
-                            setDropoffCoords({ lat: item.lat, lng: item.lng });
-                            setHasDropoffSelected(true);
+                            setDropoffText('');
+                            setHasDropoffSelected(false);
                             setDropoffSuggestions([]);
                           }}
-                          className="w-full text-left px-3.5 py-2.5 hover:bg-[#1E293B] border-b border-[#1E293B]/60 last:border-0 flex items-start gap-2.5"
+                          className="text-slate-400 hover:text-white ml-1"
                         >
-                          <Navigation className="w-4 h-4 text-[#60A5FA] shrink-0 mt-0.5" />
-                          <div className="min-w-0">
-                            <div className="text-sm font-semibold text-white truncate">
-                              {item.title}
-                            </div>
-                            {item.subtitle && (
-                              <div className="text-xs text-slate-400 truncate">
-                                {item.subtitle}
-                              </div>
-                            )}
-                          </div>
+                          <X className="w-4 h-4" />
                         </button>
-                      ))}
+                      )}
                     </div>
-                  )}
-                </div>
-
-                {/* Lugares guardados (Casa, Trabajo, Aeropuerto, etc.) */}
-                {(savedPlaces.length > 0 || hasDropoffSelected) && (
-                  <div className="flex items-center gap-2 overflow-x-auto pb-0.5 no-scrollbar">
-                    {savedPlaces.map((place) => (
-                      <div
-                        key={place.id}
-                        role="button"
-                        tabIndex={0}
-                        onClick={() => {
-                          setDropoffText(place.address);
-                          setDropoffCoords({ lat: Number(place.lat), lng: Number(place.lng) });
-                          setHasDropoffSelected(true);
-                          setDropoffSuggestions([]);
-                        }}
-                        className="shrink-0 pl-3 pr-2 py-1.5 rounded-full bg-[#05070B] hover:bg-[#1E293B] border border-[#1E293B] text-xs font-bold text-slate-200 flex items-center gap-1.5 cursor-pointer transition"
-                      >
-                        <Bookmark className="w-3 h-3 text-[#60A5FA]" />
-                        <span>{place.label}</span>
-                        <button
-                          type="button"
-                          onClick={(e) => handleDeleteSavedPlace(e, place.id)}
-                          className="text-slate-500 hover:text-rose-400 ml-0.5"
-                          title="Eliminar"
-                        >
-                          <X className="w-3 h-3" />
-                        </button>
+                    {searchingField === 'dropoff' && (
+                      <div className="text-xs text-slate-400 mt-1 px-1">{t.searchingAddr}</div>
+                    )}
+                    {dropoffSuggestions.length > 0 && (
+                      <div className="absolute left-0 right-0 mt-1.5 bg-[#0B1220] border border-[#1E293B] rounded-2xl shadow-2xl z-40 overflow-hidden max-h-52 overflow-y-auto">
+                        {dropoffSuggestions.map((item, idx) => (
+                          <button
+                            key={idx}
+                            type="button"
+                            onMouseDown={(e) => e.preventDefault()}
+                            onClick={() => {
+                              setDropoffText(item.label);
+                              setDropoffCoords({ lat: item.lat, lng: item.lng });
+                              setHasDropoffSelected(true);
+                              setDropoffSuggestions([]);
+                            }}
+                            className="w-full text-left px-3.5 py-2.5 hover:bg-[#1E293B] border-b border-[#1E293B]/60 last:border-0 flex items-start gap-2.5"
+                          >
+                            <Navigation className="w-4 h-4 text-[#60A5FA] shrink-0 mt-0.5" />
+                            <div className="min-w-0">
+                              <div className="text-sm font-semibold text-white truncate">
+                                {item.title}
+                              </div>
+                              {item.subtitle && (
+                                <div className="text-xs text-slate-400 truncate">
+                                  {item.subtitle}
+                                </div>
+                              )}
+                            </div>
+                          </button>
+                        ))}
                       </div>
-                    ))}
-                    {hasDropoffSelected && (
-                      <button
-                        type="button"
-                        onClick={handleSaveCurrentDropoff}
-                        className="shrink-0 px-3 py-1.5 rounded-full bg-[#1D4ED8]/20 hover:bg-[#1D4ED8]/35 border border-[#3B82F6]/40 text-xs font-bold text-blue-300 flex items-center gap-1 transition"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                        <span>{t.savePlaceBtn}</span>
-                      </button>
                     )}
                   </div>
-                )}
+                </div>
 
-                {/* Píldoras rápidas: Programar / GPS / Mover pin */}
+                {/* Lugares guardados + acciones rápidas en una sola fila deslizable */}
                 <div className="flex items-center gap-2 overflow-x-auto pb-0.5 no-scrollbar">
                   <button
                     type="button"
                     onClick={() => setIsScheduled((prev) => !prev)}
-                    className={`shrink-0 px-3.5 py-2 rounded-full text-xs font-bold flex items-center gap-1.5 border transition ${
+                    className={`shrink-0 px-3 py-1.5 rounded-full text-xs font-bold flex items-center gap-1.5 border transition ${
                       isScheduled
                         ? 'bg-[#1D4ED8] text-white border-[#3B82F6]'
                         : 'bg-[#05070B] text-slate-200 border-[#1E293B] hover:border-slate-600'
@@ -3000,7 +2998,7 @@ export default function App() {
                     type="button"
                     onClick={() => handleUseCurrentGPS(false)}
                     disabled={gpsLoading}
-                    className="shrink-0 px-3.5 py-2 rounded-full text-xs font-bold flex items-center gap-1.5 bg-[#05070B] text-blue-300 border border-[#1E293B] hover:border-[#3B82F6] transition"
+                    className="shrink-0 px-3 py-1.5 rounded-full text-xs font-bold flex items-center gap-1.5 bg-[#05070B] text-blue-300 border border-[#1E293B] hover:border-[#3B82F6] transition"
                   >
                     <Compass className={`w-3.5 h-3.5 ${gpsLoading ? 'animate-spin' : ''}`} />
                     {gpsLoading ? t.locating : t.useGps}
@@ -3009,7 +3007,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => setPinAdjustMode((prev) => !prev)}
-                    className={`shrink-0 px-3.5 py-2 rounded-full text-xs font-bold flex items-center gap-1.5 border transition ${
+                    className={`shrink-0 px-3 py-1.5 rounded-full text-xs font-bold flex items-center gap-1.5 border transition ${
                       pinAdjustMode
                         ? 'bg-[#1D4ED8] text-white border-[#3B82F6]'
                         : 'bg-[#05070B] text-slate-200 border-[#1E293B] hover:border-slate-600'
@@ -3018,6 +3016,43 @@ export default function App() {
                     {pinAdjustMode ? <Check className="w-3.5 h-3.5" /> : <Move className="w-3.5 h-3.5" />}
                     {pinAdjustMode ? t.pinModeActive : t.pinModeBtn}
                   </button>
+
+                  {savedPlaces.map((place) => (
+                    <div
+                      key={place.id}
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => {
+                        setDropoffText(place.address);
+                        setDropoffCoords({ lat: Number(place.lat), lng: Number(place.lng) });
+                        setHasDropoffSelected(true);
+                        setDropoffSuggestions([]);
+                      }}
+                      className="shrink-0 pl-3 pr-2 py-1.5 rounded-full bg-[#05070B] hover:bg-[#1E293B] border border-[#1E293B] text-xs font-bold text-slate-200 flex items-center gap-1.5 cursor-pointer transition"
+                    >
+                      <Bookmark className="w-3 h-3 text-[#60A5FA]" />
+                      <span>{place.label}</span>
+                      <button
+                        type="button"
+                        onClick={(e) => handleDeleteSavedPlace(e, place.id)}
+                        className="text-slate-500 hover:text-rose-400 ml-0.5"
+                        title="Eliminar"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </div>
+                  ))}
+
+                  {hasDropoffSelected && (
+                    <button
+                      type="button"
+                      onClick={handleSaveCurrentDropoff}
+                      className="shrink-0 px-3 py-1.5 rounded-full bg-[#1D4ED8]/20 hover:bg-[#1D4ED8]/35 border border-[#3B82F6]/40 text-xs font-bold text-blue-300 flex items-center gap-1 transition"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>{t.savePlaceBtn}</span>
+                    </button>
+                  )}
                 </div>
 
                 {/* Fecha y hora corregidas para móvil */}
@@ -3060,25 +3095,25 @@ export default function App() {
                   />
                 </div>
 
-                {/* Selección de tarifa */}
-                <div className="space-y-1.5">
+                {/* Selección de tarifa con descuento y ahorro vs Uber/Lyft */}
+                <div className="space-y-2">
                   {t.tiers.map((tier) => {
                     const active = selectedTier === tier.id;
-                    const tierPrice = calculatePrice(tier);
+                    const quote = hasCalculatedQuote ? getTierPricing(tier, routeStats) : null;
                     return (
                       <button
                         key={tier.id}
                         type="button"
                         onClick={() => setSelectedTier(tier.id)}
-                        className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-2xl border transition text-left ${
+                        className={`w-full flex items-center justify-between px-3.5 py-3 rounded-2xl border transition text-left ${
                           active
-                            ? 'bg-[#1D4ED8]/20 border-[#3B82F6]'
+                            ? 'bg-[#1D4ED8]/20 border-[#3B82F6] shadow-md shadow-blue-950/60'
                             : 'bg-[#05070B] border-[#1E293B] hover:border-slate-700'
                         }`}
                       >
-                        <div className="flex items-center gap-2.5">
+                        <div className="flex items-center gap-3 min-w-0">
                           <div
-                            className={`p-2 rounded-xl ${
+                            className={`p-2.5 rounded-xl shrink-0 ${
                               active
                                 ? 'bg-[#1D4ED8] text-white'
                                 : 'bg-[#0B1220] text-slate-400 border border-[#1E293B]'
@@ -3086,16 +3121,31 @@ export default function App() {
                           >
                             <Car className="w-4 h-4" />
                           </div>
-                          <div>
-                            <div className="font-bold text-sm text-white">{tier.name}</div>
-                            <div className="text-xs text-slate-300">{tier.desc}</div>
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2">
+                              <span className="font-bold text-sm text-white">{tier.name}</span>
+                              <span className="text-[11px] font-semibold text-[#60A5FA]">
+                                {isScheduled ? t.scheduledBadge : tier.eta}
+                              </span>
+                            </div>
+                            <div className="text-xs text-slate-400 truncate">{tier.desc}</div>
+                            {quote && quote.savings > 0 && (
+                              <div className="inline-flex items-center mt-1 px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-[10px] font-bold text-emerald-300">
+                                {lang === 'es'
+                                  ? `Ahorras $${quote.savings.toFixed(2)} vs otras apps`
+                                  : `Save $${quote.savings.toFixed(2)} vs other apps`}
+                              </div>
+                            )}
                           </div>
                         </div>
-                        {tierPrice && (
-                          <div className="text-right">
-                            <div className="font-extrabold text-base text-white">${tierPrice}</div>
-                            <div className="text-xs text-[#60A5FA] font-medium">
-                              {isScheduled ? t.scheduledBadge : tier.eta}
+
+                        {quote && (
+                          <div className="text-right shrink-0 pl-2">
+                            <div className="text-[11px] text-slate-500 line-through">
+                              ${quote.marketFare.toFixed(2)}
+                            </div>
+                            <div className="font-black text-lg text-white leading-tight">
+                              ${quote.transyFare.toFixed(2)}
                             </div>
                           </div>
                         )}
@@ -3133,22 +3183,32 @@ export default function App() {
                 </div>
 
                 {/* Botón principal */}
-                <button
-                  type="button"
-                  onClick={handleRequestRide}
-                  disabled={loading || verifyingPayment || !hasCalculatedQuote}
-                  className="w-full bg-[#1D4ED8] hover:bg-[#2563EB] disabled:opacity-45 disabled:cursor-not-allowed text-white font-bold py-3.5 rounded-2xl transition shadow-lg shadow-blue-950/70 text-base"
-                >
-                  {loading
-                    ? paymentMode === 'online'
-                      ? t.redirectingPayment
-                      : t.requesting
-                    : !hasCalculatedQuote
-                    ? t.completeFieldsBtn
-                    : paymentMode === 'online'
-                    ? `${t.payAndConfirmBtn} ${selectedTier}`
-                    : `${t.confirmBtn} ${selectedTier}`}
-                </button>
+                {(() => {
+                  const activeTierObj =
+                    t.tiers.find((item) => item.id === selectedTier) || t.tiers[0];
+                  const activePrice = hasCalculatedQuote
+                    ? calculatePrice(activeTierObj)
+                    : null;
+
+                  return (
+                    <button
+                      type="button"
+                      onClick={handleRequestRide}
+                      disabled={loading || verifyingPayment || !hasCalculatedQuote}
+                      className="w-full bg-[#1D4ED8] hover:bg-[#2563EB] disabled:opacity-45 disabled:cursor-not-allowed text-white font-extrabold py-3.5 rounded-2xl transition shadow-lg shadow-blue-950/70 text-base flex items-center justify-center gap-2"
+                    >
+                      {loading
+                        ? paymentMode === 'online'
+                          ? t.redirectingPayment
+                          : t.requesting
+                        : !hasCalculatedQuote
+                        ? t.completeFieldsBtn
+                        : paymentMode === 'online'
+                        ? `${t.payAndConfirmBtn} ${selectedTier} • $${activePrice}`
+                        : `${t.confirmBtn} ${selectedTier} • $${activePrice}`}
+                    </button>
+                  );
+                })()}
               </div>
             )}
           </div>
