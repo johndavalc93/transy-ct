@@ -21,8 +21,6 @@ import {
   UserPlus,
   LogIn,
   Settings,
-  Eye,
-  EyeOff,
   LocateFixed,
   Image as ImageIcon,
   Wallet,
@@ -56,11 +54,12 @@ const supabase = createClient(supabaseUrl, supabaseAnonKey);
 
 const DRIVER_SHARE = 0.85;
 const INSTANT_DEBIT_FEE = 1.25; // Comisión por retiro instantáneo a tarjeta de débito
-const BANK_PAYOUT_FEE = 0.00;   // Comisión por retiro a cuenta bancaria (ajusta si deseas cobrar)
+const BANK_PAYOUT_FEE = 0.00;   // Comisión por retiro a cuenta bancaria
 const WAIT_LIMIT_SECONDS = 300; // 5 minutos de espera tras marcar "Llegué al punto"
 const OFFER_TIMEOUT_SECONDS = 20; // 20 segundos para aceptar o rechazar una solicitud
 const ARRIVAL_RADIUS_MILES = 0.08; // ~129 m para detectar llegada automática al punto de recogida
 const DEFAULT_COORDS = [41.3839, -72.9026];
+const BUSINESS_TIMEZONE = 'America/New_York';
 
 const COUNTRY_CODES = [
   { code: '1', label: '🇺🇸 +1 (USA)' },
@@ -137,9 +136,9 @@ const DRIVER_TEXT = {
     goOnlineBtn: 'Conectarme',
     goOfflineBtn: 'Desconectar',
     onlineHeadline: 'Estás en línea',
-    onlineSubtext: 'Estamos buscando viajes cerca de ti.',
+    onlineSubtext: 'Buscando viajes cerca de ti.',
     offlineHeadline: 'No estás en línea',
-    offlineSubtext: 'Conéctate para empezar a recibir solicitudes.',
+    offlineSubtext: 'Conéctate para recibir solicitudes.',
     enablePushTitle: 'Activar alertas en segundo plano',
     pushActiveBadge: 'Alertas activas',
     pushIosHint: 'En iPhone, primero agrega esta app a tu Pantalla de Inicio para recibir notificaciones.',
@@ -209,7 +208,9 @@ const DRIVER_TEXT = {
     tabWeek: 'Semana',
     tabMonth: 'Mes',
     availableBalanceLabel: 'Saldo disponible para retiro',
-    tripsInPeriod: (count) => `${count} viajes completados`,
+    tripsInPeriod: (count) =>
+      count === 1 ? '1 viaje completado' : `${count} viajes completados`,
+    todayBadge: 'HOY',
     destinationTypeLabel: 'Método de retiro',
     debitCardOption: 'Instantáneo (Débito)',
     bankAccountOption: 'Estándar (Banco)',
@@ -272,7 +273,7 @@ const DRIVER_TEXT = {
     onlineHeadline: "You're online",
     onlineSubtext: 'Looking for rides near you.',
     offlineHeadline: "You're offline",
-    offlineSubtext: 'Go online to start receiving requests.',
+    offlineSubtext: 'Go online to receive requests.',
     enablePushTitle: 'Enable background push alerts',
     pushActiveBadge: 'Alerts active',
     pushIosHint: 'On iPhone, add this app to your Home Screen first to enable push notifications.',
@@ -342,7 +343,9 @@ const DRIVER_TEXT = {
     tabWeek: 'Week',
     tabMonth: 'Month',
     availableBalanceLabel: 'Available to cash out',
-    tripsInPeriod: (count) => `${count} completed trips`,
+    tripsInPeriod: (count) =>
+      count === 1 ? '1 completed trip' : `${count} completed trips`,
+    todayBadge: 'TODAY',
     destinationTypeLabel: 'Payout method',
     debitCardOption: 'Instant (Debit)',
     bankAccountOption: 'Standard (Bank)',
@@ -363,8 +366,19 @@ const DRIVER_TEXT = {
 };
 
 // ---------------------------------------------------------------------------
-// Funciones auxiliares (Push, tarifas, formato, rutas OSRM e imágenes)
+// Funciones auxiliares (Fechas CT, Push, tarifas, formato, rutas OSRM e imágenes)
 // ---------------------------------------------------------------------------
+const getDayKeyInTZ = (dateInput = new Date(), timeZone = BUSINESS_TIMEZONE) => {
+  const dt = dateInput instanceof Date ? dateInput : new Date(dateInput);
+  if (Number.isNaN(dt.getTime())) return '';
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(dt);
+};
+
 function urlBase64ToUint8Array(base64String) {
   const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
   const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
@@ -540,6 +554,17 @@ export default function App() {
     localStorage.setItem('transy_driver_lang', nextLang);
   };
 
+  // Corte de día automático en zona horaria de Connecticut (reinicia a $0.00 a medianoche)
+  const [currentDayKey, setCurrentDayKey] = useState(() => getDayKeyInTZ(new Date()));
+
+  useEffect(() => {
+    const interval = setInterval(() => {
+      const nextKey = getDayKeyInTZ(new Date());
+      setCurrentDayKey((prev) => (prev !== nextKey ? nextKey : prev));
+    }, 60000);
+    return () => clearInterval(interval);
+  }, []);
+
   // Sesión y formulario de acceso/registro
   const [session, setSession] = useState(null);
   const [authLoading, setAuthLoading] = useState(true);
@@ -547,17 +572,17 @@ export default function App() {
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
-  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [showPassword] = useState(false);
+  const [showConfirmPassword] = useState(false);
   const [regName, setRegName] = useState('');
-  const [regCountry, setRegCountry] = useState('1');
+  const [regCountry] = useState('1');
   const [regPhone, setRegPhone] = useState('');
-  const [regVehicle, setRegVehicle] = useState('');
+  const [regVehicle] = useState('');
   const [regPlate, setRegPlate] = useState('');
   const [regProfilePhotoFile, setRegProfilePhotoFile] = useState(null);
   const [regProfilePhotoPreview, setRegProfilePhotoPreview] = useState('');
   const [regVehiclePhotoFile, setRegVehiclePhotoFile] = useState(null);
-  const [regVehiclePhotoPreview, setRegVehiclePhotoPreview] = useState('');
+  const [, setRegVehiclePhotoPreview] = useState('');
 
   // Onboarding por pasos (1..4) y documentos legales
   const [signupStep, setSignupStep] = useState(1);
@@ -714,7 +739,6 @@ export default function App() {
     return () => listener.subscription.unsubscribe();
   }, []);
 
-  // Destruye el mapa si el usuario pierde sesión o se desmonta la vista
   useEffect(() => {
     if (!session?.user) {
       cleanupDriverMap();
@@ -1311,9 +1335,9 @@ export default function App() {
     return Math.round((accepted / offered) * 100);
   }, [driverProfile?.acceptance_rate, driverProfile?.rides_offered, driverProfile?.rides_accepted]);
 
+  // Ganancias filtradas por día de Connecticut (reinicia automáticamente a $0.00 cada nuevo día)
   const earningsBreakdown = useMemo(() => {
     const now = new Date();
-    const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate());
     const startOfWeek = new Date(
       now.getFullYear(),
       now.getMonth(),
@@ -1324,10 +1348,10 @@ export default function App() {
     const sumRides = (filterFn) => {
       const list = myCompletedRides.filter((r) => {
         const rawDate = r.completed_at || r.updated_at || r.created_at;
-        if (!rawDate) return true;
+        if (!rawDate) return false;
         const dt = new Date(rawDate);
-        if (Number.isNaN(dt.getTime())) return true;
-        return filterFn(dt);
+        if (Number.isNaN(dt.getTime())) return false;
+        return filterFn(dt, rawDate);
       });
       return {
         amount: +list.reduce((acc, item) => acc + calcDriverEarnings(item), 0).toFixed(2),
@@ -1336,14 +1360,14 @@ export default function App() {
     };
 
     return {
-      day: sumRides((dt) => dt >= startOfDay),
+      day: sumRides((_dt, rawDate) => getDayKeyInTZ(rawDate) === currentDayKey),
       week: sumRides((dt) => dt >= startOfWeek),
       month: sumRides((dt) => dt >= startOfMonth),
       allTime: +myCompletedRides
         .reduce((acc, item) => acc + calcDriverEarnings(item), 0)
         .toFixed(2)
     };
-  }, [myCompletedRides]);
+  }, [myCompletedRides, currentDayKey]);
 
   const totalWithdrawn = useMemo(
     () =>
@@ -1568,7 +1592,6 @@ export default function App() {
       (!r.driver_id || r.driver_id === userId)
   );
 
-  // Escuchar mensajes entrantes del pasajero cuando el modal está cerrado
   useEffect(() => {
     if (!session?.user?.id || !activeRide?.id) {
       setUnreadChatCount(0);
@@ -1622,7 +1645,6 @@ export default function App() {
   const remainingWaitSeconds = Math.max(0, WAIT_LIMIT_SECONDS - elapsedWaitSeconds);
   const isWaitExpired = activeRide?.status === 'arrived' && remainingWaitSeconds === 0;
 
-  // Cambio automático a 'arrived' cuando el GPS del conductor llega al punto de recogida
   useEffect(() => {
     if (!session?.user || !activeRide?.id || activeRide.status !== 'accepted') return;
     if (!activePickupCoords || !Array.isArray(driverCoords) || driverCoords.length !== 2) return;
@@ -1660,7 +1682,6 @@ export default function App() {
 
   const popupOfferRide = !activeRide && isOnline ? availableRides[0] || null : null;
 
-  // Temporizador de 20 segundos para la oferta emergente actual
   useEffect(() => {
     if (!popupOfferRide?.id) {
       activeOfferRideIdRef.current = '';
@@ -2030,7 +2051,6 @@ export default function App() {
 
     let query = supabase.from('rides').update(payload).eq('id', id);
 
-    // Solo permite aceptar si el viaje sigue disponible (evita doble asignación)
     if (status === 'accepted') {
       query = query.in('status', ['pending', 'requested']);
     }
@@ -2136,10 +2156,10 @@ export default function App() {
   };
 
   // -------------------------------------------------------------------------
-  // Vistas de carga y autenticación (Azul claro + Negro)
+  // Vistas de carga y autenticación
   // -------------------------------------------------------------------------
   const renderLangSwitch = () => (
-    <div className="flex bg-[#070A0F] p-0.5 rounded-full border border-[#1F2D42] text-xs font-bold shrink-0">
+    <div className="flex bg-[#070A0F] p-0.5 rounded-full border border-[#1F2D42] text-[11px] font-bold tracking-wide shrink-0">
       <button
         type="button"
         onClick={() => changeLang('en')}
@@ -2163,7 +2183,7 @@ export default function App() {
 
   if (authLoading) {
     return (
-      <div className="min-h-screen bg-[#070A0F] flex items-center justify-center text-slate-400 text-base">
+      <div className="min-h-screen bg-[#070A0F] flex items-center justify-center text-slate-400 text-sm font-medium">
         {t.loadingAuth}
       </div>
     );
@@ -2184,8 +2204,8 @@ export default function App() {
                 <Lock className="w-5 h-5" />
               </div>
               <div>
-                <h1 className="text-lg font-extrabold tracking-wide text-white">{t.portalTitle}</h1>
-                <p className="text-sm text-sky-300/80">{t.portalSubtitle}</p>
+                <h1 className="text-lg font-extrabold tracking-wide text-white leading-tight">{t.portalTitle}</h1>
+                <p className="text-xs font-medium text-sky-300/80">{t.portalSubtitle}</p>
               </div>
             </div>
             {renderLangSwitch()}
@@ -2199,7 +2219,7 @@ export default function App() {
                 setAuthError('');
                 setConfirmPassword('');
               }}
-              className={`py-2.5 rounded-lg text-sm font-bold flex items-center justify-center gap-1.5 transition ${
+              className={`py-2.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition ${
                 authMode === 'login'
                   ? 'bg-[#38BDF8] text-[#070A0F]'
                   : 'text-slate-400 hover:text-white'
@@ -2214,7 +2234,7 @@ export default function App() {
                 setAuthMode('signup');
                 setAuthError('');
               }}
-              className={`py-2.5 rounded-lg text-sm font-bold flex items-center justify-center gap-1.5 transition ${
+              className={`py-2.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition ${
                 authMode === 'signup'
                   ? 'bg-[#38BDF8] text-[#070A0F]'
                   : 'text-slate-400 hover:text-white'
@@ -2228,7 +2248,6 @@ export default function App() {
           <form onSubmit={handleAuthSubmit} className="space-y-3">
             {authMode === 'signup' && (
               <>
-                {/* Barra de progreso de 4 pasos */}
                 <div className="space-y-1.5 pb-1">
                   <div className="flex items-center justify-between text-xs font-bold text-[#7DD3FC]">
                     <span>Paso {signupStep} de 4</span>
@@ -2247,7 +2266,6 @@ export default function App() {
                   </div>
                 </div>
 
-                {/* PASO 1: Datos personales + selfie */}
                 {signupStep === 1 && (
                   <div className="space-y-2.5">
                     <input
@@ -2260,7 +2278,7 @@ export default function App() {
                     />
                     <div className="grid grid-cols-2 gap-2">
                       <div>
-                        <label className="block text-[11px] text-slate-400 mb-1">Fecha de nacimiento</label>
+                        <label className="block text-[11px] font-medium text-slate-400 mb-1">Fecha de nacimiento</label>
                         <input
                           type="date"
                           required
@@ -2270,7 +2288,7 @@ export default function App() {
                         />
                       </div>
                       <div>
-                        <label className="block text-[11px] text-slate-400 mb-1">{t.phoneSmsLabel}</label>
+                        <label className="block text-[11px] font-medium text-slate-400 mb-1">{t.phoneSmsLabel}</label>
                         <input
                           type="tel"
                           required
@@ -2321,7 +2339,6 @@ export default function App() {
                   </div>
                 )}
 
-                {/* PASO 2: Licencia de conducir y background check */}
                 {signupStep === 2 && (
                   <div className="space-y-2.5">
                     <div className="grid grid-cols-3 gap-2">
@@ -2344,7 +2361,7 @@ export default function App() {
                       />
                     </div>
                     <div>
-                      <label className="block text-[11px] text-slate-400 mb-1">Vencimiento de licencia</label>
+                      <label className="block text-[11px] font-medium text-slate-400 mb-1">Vencimiento de licencia</label>
                       <input
                         type="date"
                         required
@@ -2393,7 +2410,6 @@ export default function App() {
                   </div>
                 )}
 
-                {/* PASO 3: Vehículo, registro y seguro */}
                 {signupStep === 3 && (
                   <div className="space-y-2.5">
                     <div className="grid grid-cols-2 gap-2">
@@ -2485,7 +2501,7 @@ export default function App() {
                       </label>
                     </div>
                     <div>
-                      <label className="block text-[11px] text-slate-400 mb-1">Vencimiento del seguro</label>
+                      <label className="block text-[11px] font-medium text-slate-400 mb-1">Vencimiento del seguro</label>
                       <input
                         type="date"
                         required
@@ -2497,7 +2513,6 @@ export default function App() {
                   </div>
                 )}
 
-                {/* PASO 4: Cuenta (correo/clave) y revisión */}
                 {signupStep === 4 && (
                   <div className="space-y-2.5">
                     <div className="bg-[#070A0F] border border-[#1F2D42] rounded-xl p-3 text-xs text-slate-300 space-y-1">
@@ -2537,7 +2552,6 @@ export default function App() {
                   </div>
                 )}
 
-                {/* Navegación de pasos */}
                 <div className="flex gap-2 pt-1">
                   {signupStep > 1 && (
                     <button
@@ -2577,7 +2591,7 @@ export default function App() {
                   value={identifier}
                   onChange={(e) => setIdentifier(e.target.value)}
                   placeholder={t.identifierPlaceholder}
-                  className="w-full bg-[#070A0F] border border-[#1F2D42] rounded-xl px-3.5 py-2.5 text-base text-white"
+                  className="w-full bg-[#070A0F] border border-[#1F2D42] rounded-xl px-3.5 py-2.5 text-sm text-white"
                 />
                 <input
                   type={showPassword ? 'text' : 'password'}
@@ -2586,12 +2600,12 @@ export default function App() {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder={t.passwordPlaceholder}
-                  className="w-full bg-[#070A0F] border border-[#1F2D42] rounded-xl px-3.5 py-2.5 text-base text-white"
+                  className="w-full bg-[#070A0F] border border-[#1F2D42] rounded-xl px-3.5 py-2.5 text-sm text-white"
                 />
                 <button
                   type="submit"
                   disabled={submittingAuth}
-                  className="w-full bg-[#38BDF8] hover:bg-[#7DD3FC] disabled:opacity-50 text-[#070A0F] font-extrabold py-3.5 rounded-2xl text-base"
+                  className="w-full bg-[#38BDF8] hover:bg-[#7DD3FC] disabled:opacity-50 text-[#070A0F] font-extrabold py-3.5 rounded-2xl text-sm tracking-wide"
                 >
                   {submittingAuth ? t.processing : t.loginBtn}
                 </button>
@@ -2599,7 +2613,7 @@ export default function App() {
             )}
 
             {authError && (
-              <p className="text-sm text-rose-400 bg-rose-950/50 border border-rose-500/30 p-3 rounded-xl">
+              <p className="text-xs text-rose-400 bg-rose-950/50 border border-rose-500/30 p-3 rounded-xl">
                 {authError}
               </p>
             )}
@@ -2647,14 +2661,14 @@ export default function App() {
     : '';
 
   return (
-    <div className="relative h-[100dvh] w-full overflow-hidden bg-[#070A0F] text-[#F8FAFC] font-sans">
+    <div className="relative h-[100dvh] w-full overflow-hidden bg-[#070A0F] text-[#F8FAFC] font-sans antialiased">
       {/* Mapa de fondo a pantalla completa */}
       <div ref={mapContainerRef} className="fixed inset-0 z-0 bg-[#070A0F]" />
 
       {/* Gradiente superior sutil */}
       <div className="fixed top-0 inset-x-0 h-24 bg-gradient-to-b from-[#070A0F]/90 via-[#070A0F]/40 to-transparent pointer-events-none z-10" />
 
-      {/* Header flotante estilo Lyft Driver: Avatar | Píldora Ganancias/Viajes | Campana */}
+      {/* Header flotante: Avatar | Píldora SOLO de Hoy ($ / viajes) | Campana */}
       <header className="fixed top-0 inset-x-0 z-30 px-4 pt-3.5">
         <div className="max-w-lg mx-auto flex items-center justify-between gap-2">
           <button
@@ -2674,21 +2688,27 @@ export default function App() {
             )}
           </button>
 
-          {/* Píldora central de Ganancias | Viajes */}
+          {/* Píldora central: muestra SOLO lo ganado hoy y los viajes completados hoy */}
           <button
             type="button"
             onClick={() => {
               setPayoutMessage('');
               setPayoutError('');
+              setEarningsPeriod('day');
               setShowEarningsModal(true);
             }}
             className="flex items-center bg-[#0E1626]/95 hover:bg-[#162238] border border-[#1F2D42] backdrop-blur-md rounded-full px-4 py-2 shadow-2xl transition active:scale-95"
           >
-            <span className="text-lg font-black text-white pr-3 border-r border-[#1F2D42]">
-              ${availableBalance.toFixed(2)}
-            </span>
-            <span className="text-base font-extrabold text-[#38BDF8] pl-3">
-              {myCompletedRides.length}
+            <div className="flex flex-col items-end pr-3 border-r border-[#1F2D42]">
+              <span className="text-[9px] font-bold tracking-widest text-slate-400 leading-none uppercase">
+                {t.todayBadge}
+              </span>
+              <span className="text-lg font-black tracking-tight text-white tabular-nums leading-tight mt-0.5">
+                ${earningsBreakdown.day.amount.toFixed(2)}
+              </span>
+            </div>
+            <span className="text-base font-extrabold text-[#38BDF8] tabular-nums pl-3">
+              {earningsBreakdown.day.count}
             </span>
           </button>
 
@@ -2721,7 +2741,7 @@ export default function App() {
             </div>
             <div className="min-w-0 flex-1">
               <p className="text-sm font-extrabold text-white truncate">{navAddress}</p>
-              <p className="text-xs font-semibold text-sky-100/90">
+              <p className="text-xs font-semibold text-sky-100/90 tabular-nums">
                 {activeRide.status === 'arrived'
                   ? t.arrivedAtPickupBadge
                   : isEnRouteToPickup
@@ -2731,7 +2751,7 @@ export default function App() {
                   : activeTripSummary || t.passengerOnBoard}
               </p>
             </div>
-            <span className="text-sm font-black text-white bg-black/25 px-3 py-1 rounded-full shrink-0">
+            <span className="text-sm font-black text-white bg-black/25 px-3 py-1 rounded-full tabular-nums shrink-0">
               ${calcDriverEarnings(activeRide).toFixed(2)}
             </span>
           </div>
@@ -2759,25 +2779,24 @@ export default function App() {
         </button>
       </div>
 
-      {/* Ventana emergente de 20 segundos tipo Uber/Lyft al recibir un viaje */}
+      {/* Ventana emergente de 20 segundos al recibir un viaje */}
       {popupOfferRide && (
         <div className="fixed inset-0 z-40 bg-[#070A0F]/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-4">
           <div className="w-full max-w-md bg-[#0E1626] border-2 border-[#38BDF8] rounded-3xl p-5 shadow-[0_0_50px_rgba(56,189,248,0.3)] space-y-3.5">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <span className="px-2.5 py-1 rounded-full bg-[#38BDF8]/20 border border-[#38BDF8]/40 text-[#7DD3FC] text-xs font-extrabold uppercase tracking-wider">
+                <span className="px-2.5 py-1 rounded-full bg-[#38BDF8]/20 border border-[#38BDF8]/40 text-[#7DD3FC] text-[11px] font-extrabold uppercase tracking-wider">
                   {popupOfferRide.service_type || 'TRANSY'}
                 </span>
                 {renderPaymentBadge(popupOfferRide)}
               </div>
 
-              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/20 border border-amber-400/50 text-amber-300 text-sm font-black tabular-nums">
+              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/20 border border-amber-400/50 text-amber-300 text-xs font-black tabular-nums">
                 <Timer className="w-4 h-4" />
                 <span>{t.secondsLeftLabel(offerSecondsLeft)}</span>
               </div>
             </div>
 
-            {/* Barra de progreso de 20 segundos */}
             <div className="h-2 w-full rounded-full bg-[#070A0F] border border-[#1F2D42] overflow-hidden">
               <div
                 className={`h-full transition-all duration-1000 ${
@@ -2794,10 +2813,10 @@ export default function App() {
 
             <div className="flex items-end justify-between gap-3 bg-[#070A0F] border border-[#1F2D42] rounded-2xl p-3.5">
               <div>
-                <span className="text-xs uppercase tracking-wider text-sky-300 font-bold block">
+                <span className="text-[10px] uppercase tracking-widest text-sky-300 font-bold block">
                   {t.yourEarnings}
                 </span>
-                <p className="text-3xl font-black text-[#38BDF8] leading-tight mt-0.5">
+                <p className="text-3xl font-black tracking-tight text-[#38BDF8] tabular-nums leading-tight mt-0.5">
                   ${calcDriverEarnings(popupOfferRide).toFixed(2)}
                 </p>
               </div>
@@ -2805,35 +2824,35 @@ export default function App() {
                 <p className="text-sm font-bold text-white">
                   {popupOfferRide.passenger_name || popupOfferRide.customer_name || t.defaultPassenger}
                 </p>
-                <p className="text-xs text-[#7DD3FC] font-semibold mt-0.5">
+                <p className="text-[11px] text-[#7DD3FC] font-semibold mt-0.5 tabular-nums">
                   {t.acceptanceRateLabel(computedAcceptanceRate)}
                 </p>
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-2 text-sm">
+            <div className="grid grid-cols-2 gap-2 text-xs">
               <div className="bg-[#070A0F] border border-[#1F2D42] rounded-xl px-3 py-2">
-                <span className="text-xs uppercase tracking-wider text-[#7DD3FC] font-bold block">
+                <span className="text-[10px] uppercase tracking-widest text-[#7DD3FC] font-bold block">
                   {t.toPickupShort}
                 </span>
-                <p className="font-bold text-white mt-0.5">{offerPickupText}</p>
+                <p className="font-bold text-white text-sm mt-0.5 tabular-nums">{offerPickupText}</p>
               </div>
               <div className="bg-[#070A0F] border border-[#1F2D42] rounded-xl px-3 py-2">
-                <span className="text-xs uppercase tracking-wider text-[#38BDF8] font-bold block">
+                <span className="text-[10px] uppercase tracking-widest text-[#38BDF8] font-bold block">
                   {t.totalTripShort}
                 </span>
-                <p className="font-bold text-white mt-0.5">{offerTripText}</p>
+                <p className="font-bold text-white text-sm mt-0.5 tabular-nums">{offerTripText}</p>
               </div>
             </div>
 
-            <div className="space-y-2 text-sm text-slate-200 bg-[#070A0F] border border-[#1F2D42] rounded-2xl p-3">
+            <div className="space-y-2 text-xs text-slate-200 bg-[#070A0F] border border-[#1F2D42] rounded-2xl p-3">
               <p className="flex items-start gap-2">
                 <MapPin className="w-4 h-4 text-[#38BDF8] shrink-0 mt-0.5" />
-                <span className="truncate">{getPickupText(popupOfferRide)}</span>
+                <span className="truncate text-sm">{getPickupText(popupOfferRide)}</span>
               </p>
               <p className="flex items-start gap-2">
                 <Navigation className="w-4 h-4 text-[#7DD3FC] shrink-0 mt-0.5" />
-                <span className="truncate">{getDropoffText(popupOfferRide)}</span>
+                <span className="truncate text-sm">{getDropoffText(popupOfferRide)}</span>
               </p>
             </div>
 
@@ -2860,12 +2879,11 @@ export default function App() {
         </div>
       )}
 
-      {/* Bottom Sheet interactivo (arrastrable o tocable para bajar/subir) */}
+      {/* Bottom Sheet interactivo */}
       <div className="fixed bottom-0 inset-x-0 z-20 flex flex-col items-center px-0 sm:px-4 pb-0">
         <div
           className={`w-full max-w-lg bg-[#0E1626]/95 backdrop-blur-xl border-t sm:border border-[#1F2D42] rounded-t-3xl shadow-[0_-12px_40px_rgba(0,0,0,0.85)] ${sheetHeightClass} transition-[max-height] duration-300 ease-out flex flex-col overflow-hidden`}
         >
-          {/* Tirador interactivo: desliza hacia abajo para compactar o arriba para desplegar */}
           <div
             role="button"
             tabIndex={0}
@@ -2886,7 +2904,7 @@ export default function App() {
 
           <div className="overflow-y-auto px-4 pt-1 pb-6 space-y-3">
             {pushNotice && (
-              <div className="bg-amber-950/70 border border-amber-500/40 text-amber-200 text-sm p-3 rounded-2xl flex items-center justify-between gap-2">
+              <div className="bg-amber-950/70 border border-amber-500/40 text-amber-200 text-xs font-medium p-3 rounded-2xl flex items-center justify-between gap-2">
                 <span>{pushNotice}</span>
                 <button
                   type="button"
@@ -2899,7 +2917,7 @@ export default function App() {
             )}
 
             {dbError && (
-              <div className="bg-rose-950/60 border border-rose-500/40 text-rose-300 text-sm p-3 rounded-2xl flex items-center gap-2">
+              <div className="bg-rose-950/60 border border-rose-500/40 text-rose-300 text-xs font-medium p-3 rounded-2xl flex items-center gap-2">
                 <AlertCircle className="w-4 h-4 shrink-0" />
                 <span>{dbError}</span>
               </div>
@@ -2907,11 +2925,10 @@ export default function App() {
 
             {activeRide ? (
               <div className="space-y-3">
-                {/* Cronómetro de espera cuando llegó al punto */}
                 {activeRide.status === 'arrived' && (
                   <div className="text-center space-y-1.5">
                     <div
-                      className={`text-base font-black tabular-nums ${
+                      className={`text-sm font-black tabular-nums ${
                         isWaitExpired ? 'text-rose-400' : 'text-white'
                       }`}
                     >
@@ -2941,20 +2958,19 @@ export default function App() {
                   </div>
                 )}
 
-                {/* Fila del pasajero estilo Lyft */}
                 <div className="flex items-center justify-between gap-3 bg-[#070A0F] border border-[#1F2D42] rounded-2xl p-3">
                   <div className="flex items-center gap-3 min-w-0">
                     <div className="w-11 h-11 rounded-full bg-[#0E1626] border border-[#38BDF8]/40 flex items-center justify-center text-[#38BDF8] shrink-0">
                       <User className="w-5 h-5" />
                     </div>
                     <div className="min-w-0">
-                      <h2 className="text-base font-extrabold text-white truncate">
+                      <h2 className="text-sm font-extrabold text-white truncate">
                         {activeRide.passenger_name || activeRide.customer_name || t.defaultPassenger}
                       </h2>
                       <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
                         {renderPaymentBadge(activeRide)}
                         {Number(activeRide.tip || 0) > 0 && (
-                          <span className="text-xs text-[#7DD3FC] font-bold">
+                          <span className="text-xs text-[#7DD3FC] font-bold tabular-nums">
                             {t.tipIncludedLabel(activeRide.tip)}
                           </span>
                         )}
@@ -2980,46 +2996,44 @@ export default function App() {
                   </button>
                 </div>
 
-                {/* Navegación externa compacta */}
                 <div className="grid grid-cols-3 gap-2">
                   <a
                     href={buildNavUrl(navCoords, navAddress, 'google')}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="bg-[#070A0F] hover:bg-[#1F2D42] border border-[#1F2D42] text-white text-sm font-bold py-2.5 rounded-xl flex items-center justify-center gap-1.5 transition"
+                    className="bg-[#070A0F] hover:bg-[#1F2D42] border border-[#1F2D42] text-white text-xs font-bold py-2.5 rounded-xl flex items-center justify-center gap-1.5 transition"
                   >
-                    <ExternalLink className="w-4 h-4 text-[#38BDF8]" />
+                    <ExternalLink className="w-3.5 h-3.5 text-[#38BDF8]" />
                     Google
                   </a>
                   <a
                     href={buildNavUrl(navCoords, navAddress, 'apple')}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="bg-[#070A0F] hover:bg-[#1F2D42] border border-[#1F2D42] text-white text-sm font-bold py-2.5 rounded-xl flex items-center justify-center gap-1.5 transition"
+                    className="bg-[#070A0F] hover:bg-[#1F2D42] border border-[#1F2D42] text-white text-xs font-bold py-2.5 rounded-xl flex items-center justify-center gap-1.5 transition"
                   >
-                    <ExternalLink className="w-4 h-4 text-[#38BDF8]" />
+                    <ExternalLink className="w-3.5 h-3.5 text-[#38BDF8]" />
                     Apple
                   </a>
                   <a
                     href={buildNavUrl(navCoords, navAddress, 'waze')}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="bg-[#070A0F] hover:bg-[#1F2D42] border border-[#1F2D42] text-white text-sm font-bold py-2.5 rounded-xl flex items-center justify-center gap-1.5 transition"
+                    className="bg-[#070A0F] hover:bg-[#1F2D42] border border-[#1F2D42] text-white text-xs font-bold py-2.5 rounded-xl flex items-center justify-center gap-1.5 transition"
                   >
-                    <ExternalLink className="w-4 h-4 text-[#38BDF8]" />
+                    <ExternalLink className="w-3.5 h-3.5 text-[#38BDF8]" />
                     Waze
                   </a>
                 </div>
 
-                {/* Botón principal en píldora azul claro */}
                 <div className="grid grid-cols-1 gap-2">
                   {activeRide.status === 'accepted' && (
                     <button
                       type="button"
                       onClick={() => updateStatus(activeRide, 'arrived')}
-                      className="w-full bg-[#38BDF8] hover:bg-[#7DD3FC] text-[#070A0F] font-extrabold py-3.5 rounded-full flex items-center justify-center gap-2 transition text-base shadow-lg shadow-sky-950/60"
+                      className="w-full bg-[#38BDF8] hover:bg-[#7DD3FC] text-[#070A0F] font-extrabold py-3.5 rounded-full flex items-center justify-center gap-2 transition text-sm shadow-lg shadow-sky-950/60"
                     >
-                      <MapPin className="w-5 h-5" />
+                      <MapPin className="w-4 h-4" />
                       {t.goToPassengerBtn}
                     </button>
                   )}
@@ -3028,9 +3042,9 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => updateStatus(activeRide, 'in_progress')}
-                      className="w-full bg-[#38BDF8] hover:bg-[#7DD3FC] text-[#070A0F] font-extrabold py-3.5 rounded-full flex items-center justify-center gap-2 transition text-base shadow-lg shadow-sky-950/60"
+                      className="w-full bg-[#38BDF8] hover:bg-[#7DD3FC] text-[#070A0F] font-extrabold py-3.5 rounded-full flex items-center justify-center gap-2 transition text-sm shadow-lg shadow-sky-950/60"
                     >
-                      <Play className="w-5 h-5" />
+                      <Play className="w-4 h-4" />
                       {t.startTripBtn}
                     </button>
                   )}
@@ -3039,9 +3053,9 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => updateStatus(activeRide, 'completed')}
-                      className="w-full bg-[#38BDF8] hover:bg-[#7DD3FC] text-[#070A0F] font-extrabold py-3.5 rounded-full flex items-center justify-center gap-2 transition text-base shadow-lg shadow-sky-950/60"
+                      className="w-full bg-[#38BDF8] hover:bg-[#7DD3FC] text-[#070A0F] font-extrabold py-3.5 rounded-full flex items-center justify-center gap-2 transition text-sm shadow-lg shadow-sky-950/60"
                     >
-                      <Flag className="w-5 h-5" />
+                      <Flag className="w-4 h-4" />
                       {t.completeTripBtn}
                     </button>
                   )}
@@ -3050,7 +3064,7 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => handleNoShowCancel(activeRide)}
-                      className="w-full bg-rose-600 hover:bg-rose-500 text-white font-bold py-3 rounded-full flex items-center justify-center gap-2 transition text-sm"
+                      className="w-full bg-rose-600 hover:bg-rose-500 text-white font-bold py-3 rounded-full flex items-center justify-center gap-2 transition text-xs"
                     >
                       <XCircle className="w-4 h-4" />
                       {t.cancelNoShowBtn(calcNoShowFee(activeRide).toFixed(2))}
@@ -3059,7 +3073,7 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => updateStatus(activeRide, 'cancelled')}
-                      className="w-full bg-transparent hover:bg-rose-950/40 text-slate-300 hover:text-rose-300 font-semibold py-2 rounded-full flex items-center justify-center gap-1.5 transition text-sm"
+                      className="w-full bg-transparent hover:bg-rose-950/40 text-slate-300 hover:text-rose-300 font-semibold py-2 rounded-full flex items-center justify-center gap-1.5 transition text-xs"
                     >
                       <XCircle className="w-4 h-4" />
                       {t.cancelRideBtn}
@@ -3068,14 +3082,13 @@ export default function App() {
                 </div>
               </div>
             ) : (
-              /* Estado en reposo: "Estás en línea" o "No estás en línea" estilo Lyft Driver */
               <div className="space-y-3 py-0.5">
                 <div className="flex items-start justify-between gap-3">
                   <div>
-                    <h2 className="text-xl font-extrabold text-white tracking-tight">
+                    <h2 className="text-lg font-extrabold text-white tracking-tight leading-tight">
                       {isOnline ? t.onlineHeadline : t.offlineHeadline}
                     </h2>
-                    <p className="text-sm text-slate-300 mt-0.5">
+                    <p className="text-xs font-medium text-slate-400 mt-0.5">
                       {isOnline ? t.onlineSubtext : t.offlineSubtext}
                     </p>
                   </div>
@@ -3084,7 +3097,7 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => setEditingProfile(true)}
-                      className="p-2.5 rounded-full bg-[#070A0F] border border-[#1F2D42] text-slate-300 hover:text-white"
+                      className="p-2 rounded-full bg-[#070A0F] border border-[#1F2D42] text-slate-300 hover:text-white transition"
                       title={t.myProfileTitle}
                     >
                       <Settings className="w-4 h-4" />
@@ -3093,26 +3106,26 @@ export default function App() {
                 </div>
 
                 {isOnline && (
-                  <div className="h-1.5 w-full rounded-full bg-[#1F2D42] overflow-hidden">
+                  <div className="h-1 w-full rounded-full bg-[#1F2D42] overflow-hidden">
                     <div className="h-full w-2/3 bg-[#38BDF8] rounded-full animate-pulse" />
                   </div>
                 )}
 
-                <div className="flex items-center justify-between gap-2 bg-[#070A0F] border border-[#1F2D42] rounded-2xl px-3.5 py-2.5 text-sm">
+                <div className="flex items-center justify-between gap-2 bg-[#070A0F] border border-[#1F2D42] rounded-2xl px-3.5 py-2.5">
                   <div className="min-w-0">
-                    <p className="font-bold text-white truncate">
+                    <p className="text-sm font-bold text-white truncate">
                       {driverProfile?.vehicle || t.defaultVehicle} ({driverProfile?.plate || 'CT'})
                     </p>
-                    <div className="flex items-center gap-2 mt-0.5 flex-wrap">
-                      <span className="text-xs text-[#7DD3FC]">{gpsStatus}</span>
+                    <div className="flex items-center gap-2 mt-0.5 flex-wrap text-[11px]">
+                      <span className="text-[#7DD3FC] font-medium">{gpsStatus}</span>
                       <span className="text-slate-600">•</span>
-                      <span className="text-xs text-sky-300 font-semibold inline-flex items-center gap-0.5">
+                      <span className="text-sky-300 font-semibold inline-flex items-center gap-0.5 tabular-nums">
                         <Percent className="w-3 h-3" />
                         {computedAcceptanceRate}%
                       </span>
                       <span className="text-slate-600">•</span>
                       {hasStripeConnected ? (
-                        <span className="text-xs text-emerald-300 font-medium inline-flex items-center gap-1">
+                        <span className="text-emerald-300 font-semibold inline-flex items-center gap-1">
                           <CheckCircle2 className="w-3 h-3" />
                           {t.stripeConnectedBadge}
                         </span>
@@ -3120,7 +3133,7 @@ export default function App() {
                         <button
                           type="button"
                           onClick={() => setEditingProfile(true)}
-                          className="text-xs text-amber-300 hover:text-amber-200 font-semibold underline"
+                          className="text-amber-300 hover:text-amber-200 font-semibold underline"
                         >
                           {t.payoutMethodMissing} ({t.configurePayoutBtn})
                         </button>
@@ -3130,7 +3143,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={handleLogout}
-                    className="p-2 rounded-full bg-[#0E1626] border border-[#1F2D42] text-slate-300 hover:text-rose-300 shrink-0"
+                    className="p-2 rounded-full bg-[#0E1626] border border-[#1F2D42] text-slate-300 hover:text-rose-300 shrink-0 transition"
                     title="Logout"
                   >
                     <LogOut className="w-4 h-4" />
@@ -3140,13 +3153,13 @@ export default function App() {
                 <button
                   type="button"
                   onClick={toggleOnline}
-                  className={`w-full font-extrabold py-3.5 rounded-full flex items-center justify-center gap-2 transition text-base shadow-xl ${
+                  className={`w-full font-extrabold py-3.5 rounded-full flex items-center justify-center gap-2 transition text-sm tracking-wide shadow-xl ${
                     isOnline
                       ? 'bg-[#070A0F] hover:bg-rose-950/60 text-slate-200 border border-[#1F2D42]'
                       : 'bg-[#38BDF8] hover:bg-[#7DD3FC] text-[#070A0F] shadow-sky-950/70'
                   }`}
                 >
-                  <Power className="w-5 h-5" />
+                  <Power className="w-4 h-4" />
                   <span>{isOnline ? t.goOfflineBtn : t.goOnlineBtn}</span>
                 </button>
               </div>
@@ -3181,9 +3194,9 @@ export default function App() {
             className="w-full max-w-md max-h-[88dvh] overflow-y-auto bg-[#0E1626] border border-[#38BDF8]/40 rounded-3xl p-5 space-y-3.5 shadow-2xl"
           >
             <div className="flex items-center justify-between">
-              <h2 className="text-base font-bold text-white">{t.myProfileTitle}</h2>
+              <h2 className="text-base font-extrabold tracking-tight text-white">{t.myProfileTitle}</h2>
               {uploadingPhoto ? (
-                <span className="text-xs text-[#38BDF8]">{t.uploadingPhoto}</span>
+                <span className="text-xs font-semibold text-[#38BDF8]">{t.uploadingPhoto}</span>
               ) : (
                 <button
                   type="button"
@@ -3212,7 +3225,7 @@ export default function App() {
                   <span className="text-xs font-bold text-white block truncate">
                     {t.profilePhotoReq}
                   </span>
-                  <span className="text-xs text-[#7DD3FC] block truncate">{t.pickPhotoBtn}</span>
+                  <span className="text-[11px] text-[#7DD3FC] block truncate">{t.pickPhotoBtn}</span>
                 </div>
                 <input
                   type="file"
@@ -3239,7 +3252,7 @@ export default function App() {
                   <span className="text-xs font-bold text-white block truncate">
                     {t.vehiclePhotoReq}
                   </span>
-                  <span className="text-xs text-[#7DD3FC] block truncate">
+                  <span className="text-[11px] text-[#7DD3FC] block truncate">
                     {t.pickPhotoBtn}
                   </span>
                 </div>
@@ -3297,13 +3310,12 @@ export default function App() {
               />
             </div>
 
-            {/* Stripe Connect Express (Banco y Tarjeta de débito reales) */}
             <div className="border-t border-[#1F2D42] pt-3 space-y-2.5">
               <div>
                 <div className="flex items-center justify-between gap-2">
-                  <h3 className="text-sm font-bold text-[#7DD3FC]">{t.payoutMethodsSection}</h3>
+                  <h3 className="text-xs font-bold text-[#7DD3FC] uppercase tracking-wider">{t.payoutMethodsSection}</h3>
                   {hasStripeConnected && (
-                    <span className="text-[11px] font-bold text-emerald-300 bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 rounded-full">
+                    <span className="text-[10px] font-bold text-emerald-300 bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 rounded-full">
                       {t.stripeConnectedBadge}
                     </span>
                   )}
@@ -3315,7 +3327,7 @@ export default function App() {
                 type="button"
                 disabled={connectingStripe}
                 onClick={handleConnectStripe}
-                className="w-full py-3 px-4 rounded-2xl bg-[#635BFF] hover:bg-[#7A73FF] disabled:opacity-50 text-white font-bold text-sm flex items-center justify-center gap-2 transition shadow-lg"
+                className="w-full py-3 px-4 rounded-2xl bg-[#635BFF] hover:bg-[#7A73FF] disabled:opacity-50 text-white font-bold text-xs tracking-wide flex items-center justify-center gap-2 transition shadow-lg"
               >
                 <Wallet className="w-4 h-4" />
                 {connectingStripe
@@ -3330,13 +3342,13 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setEditingProfile(false)}
-                className="px-4 py-2.5 rounded-full bg-[#070A0F] border border-[#1F2D42] text-sm text-slate-300"
+                className="px-4 py-2.5 rounded-full bg-[#070A0F] border border-[#1F2D42] text-xs font-semibold text-slate-300"
               >
                 {t.cancel}
               </button>
               <button
                 type="submit"
-                className="px-5 py-2.5 rounded-full bg-[#38BDF8] text-[#070A0F] font-extrabold text-sm"
+                className="px-5 py-2.5 rounded-full bg-[#38BDF8] text-[#070A0F] font-extrabold text-xs tracking-wide"
               >
                 {t.saveChanges}
               </button>
@@ -3358,8 +3370,8 @@ export default function App() {
             onClick={(e) => e.stopPropagation()}
             className="w-full max-w-sm bg-[#0E1626] border border-[#38BDF8]/40 rounded-3xl p-5 shadow-2xl space-y-4 text-center"
           >
-            <h2 className="text-lg font-bold text-white">{t.ratePassengerTitle}</h2>
-            <p className="text-sm text-slate-300">
+            <h2 className="text-base font-extrabold text-white">{t.ratePassengerTitle}</h2>
+            <p className="text-xs text-slate-300">
               {ratingTargetRide.passenger_name || t.defaultPassenger} — {t.ratePassengerSubtitle}
             </p>
 
@@ -3397,7 +3409,7 @@ export default function App() {
                   setRatingTargetRide(null);
                   resetDriverTripMap();
                 }}
-                className="py-2.5 rounded-full bg-[#070A0F] border border-[#1F2D42] text-sm font-semibold text-slate-300"
+                className="py-2.5 rounded-full bg-[#070A0F] border border-[#1F2D42] text-xs font-semibold text-slate-300"
               >
                 {t.skipRatingBtn}
               </button>
@@ -3405,7 +3417,7 @@ export default function App() {
                 type="button"
                 disabled={savingPassengerRating}
                 onClick={handleSavePassengerRating}
-                className="py-2.5 rounded-full bg-[#38BDF8] hover:bg-[#7DD3FC] text-[#070A0F] text-sm font-extrabold"
+                className="py-2.5 rounded-full bg-[#38BDF8] hover:bg-[#7DD3FC] text-[#070A0F] text-xs font-extrabold"
               >
                 {savingPassengerRating ? t.processing : t.submitPassengerRatingBtn}
               </button>
@@ -3414,7 +3426,7 @@ export default function App() {
         </div>
       )}
 
-      {/* Modal de ganancias y retiros */}
+      {/* Modal de Ganancias y Retiros (tipografía refinada + tabular-nums) */}
       {showEarningsModal && (
         <div
           onClick={() => setShowEarningsModal(false)}
@@ -3425,20 +3437,24 @@ export default function App() {
             className="w-full max-w-md max-h-[88dvh] overflow-y-auto bg-[#0E1626] border border-[#1F2D42] rounded-3xl p-5 shadow-2xl space-y-4"
           >
             <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Wallet className="w-5 h-5 text-[#38BDF8]" />
-                <h2 className="text-lg font-bold text-white">{t.earningsTitle}</h2>
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-xl bg-[#38BDF8]/15 border border-[#38BDF8]/30 flex items-center justify-center text-[#38BDF8]">
+                  <Wallet className="w-4 h-4" />
+                </div>
+                <h2 className="text-base font-extrabold tracking-tight text-white">
+                  {t.earningsTitle}
+                </h2>
               </div>
               <button
                 type="button"
                 onClick={() => setShowEarningsModal(false)}
-                className="p-1.5 rounded-full bg-[#070A0F] hover:bg-[#1F2D42] text-slate-300"
+                className="p-1.5 rounded-full bg-[#070A0F] hover:bg-[#1F2D42] text-slate-300 transition"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="grid grid-cols-3 gap-1.5 bg-[#070A0F] p-1 rounded-xl border border-[#1F2D42] text-sm font-bold">
+            <div className="grid grid-cols-3 gap-1 bg-[#070A0F] p-1 rounded-xl border border-[#1F2D42] text-xs font-bold">
               <button
                 type="button"
                 onClick={() => setEarningsPeriod('day')}
@@ -3474,32 +3490,32 @@ export default function App() {
               </button>
             </div>
 
-            <div className="bg-[#070A0F] border border-[#1F2D42] rounded-2xl p-4 text-center space-y-1">
-              <span className="text-xs uppercase tracking-wider text-slate-400 font-semibold block">
+            <div className="bg-[#070A0F] border border-[#1F2D42] rounded-2xl p-5 text-center space-y-1">
+              <span className="text-[11px] uppercase tracking-widest text-slate-400 font-bold block">
                 {earningsPeriod === 'day'
                   ? t.tabDay
                   : earningsPeriod === 'week'
                   ? t.tabWeek
                   : t.tabMonth}
               </span>
-              <p className="text-3xl font-black text-[#38BDF8]">
+              <p className="text-4xl font-black tracking-tight text-[#38BDF8] tabular-nums leading-none py-1">
                 ${currentPeriodData.amount.toFixed(2)}
               </p>
-              <p className="text-sm text-slate-300">
+              <p className="text-xs font-medium text-slate-400">
                 {t.tripsInPeriod(currentPeriodData.count)}
               </p>
             </div>
 
-            <div className="flex items-center justify-between bg-sky-950/30 border border-[#38BDF8]/30 rounded-2xl px-4 py-3 text-sm">
-              <span className="text-slate-200 font-medium">{t.availableBalanceLabel}</span>
-              <strong className="text-lg font-extrabold text-[#7DD3FC]">
+            <div className="flex items-center justify-between bg-sky-950/30 border border-[#38BDF8]/30 rounded-2xl px-4 py-3">
+              <span className="text-xs font-semibold text-slate-300">{t.availableBalanceLabel}</span>
+              <strong className="text-base font-black text-[#7DD3FC] tabular-nums">
                 ${availableBalance.toFixed(2)}
               </strong>
             </div>
 
             <form onSubmit={handleInstantCashout} className="space-y-3 pt-1">
               <div>
-                <label className="block text-sm text-slate-300 mb-1">
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">
                   {t.destinationTypeLabel}
                 </label>
                 <div className="grid grid-cols-2 gap-2">
@@ -3513,10 +3529,10 @@ export default function App() {
                     }`}
                   >
                     <div className="flex items-center gap-1.5">
-                      <CreditCard className="w-4 h-4" />
-                      {t.debitCardOption}
+                      <CreditCard className="w-3.5 h-3.5" />
+                      <span>{t.debitCardOption}</span>
                     </div>
-                    <span className="text-[10px] opacity-80">
+                    <span className="text-[10px] font-medium opacity-80 tabular-nums">
                       Fee ${INSTANT_DEBIT_FEE.toFixed(2)}
                     </span>
                   </button>
@@ -3530,10 +3546,10 @@ export default function App() {
                     }`}
                   >
                     <div className="flex items-center gap-1.5">
-                      <Building2 className="w-4 h-4" />
-                      {t.bankAccountOption}
+                      <Building2 className="w-3.5 h-3.5" />
+                      <span>{t.bankAccountOption}</span>
                     </div>
-                    <span className="text-[10px] opacity-80">
+                    <span className="text-[10px] font-medium opacity-80 tabular-nums">
                       Fee ${BANK_PAYOUT_FEE.toFixed(2)}
                     </span>
                   </button>
@@ -3541,12 +3557,14 @@ export default function App() {
               </div>
 
               <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="text-sm text-slate-300">{t.payoutAmountLabel}</label>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                    {t.payoutAmountLabel}
+                  </label>
                   <button
                     type="button"
                     onClick={() => setPayoutAmount(availableBalance.toFixed(2))}
-                    className="text-xs font-bold text-[#38BDF8] hover:underline"
+                    className="text-[11px] font-bold text-[#38BDF8] hover:underline tabular-nums"
                   >
                     MAX (${availableBalance.toFixed(2)})
                   </button>
@@ -3559,40 +3577,40 @@ export default function App() {
                   value={payoutAmount}
                   onChange={(e) => setPayoutAmount(e.target.value)}
                   placeholder="0.00"
-                  className="w-full bg-[#070A0F] border border-[#1F2D42] focus:border-[#7DD3FC] rounded-xl px-3.5 py-2.5 text-base text-white outline-none"
+                  className="w-full bg-[#070A0F] border border-[#1F2D42] focus:border-[#7DD3FC] rounded-xl px-3.5 py-2.5 text-base font-bold text-white tabular-nums outline-none"
                 />
               </div>
 
               {parsedPayoutAmount > 0 && (
                 <div className="bg-[#070A0F] border border-[#1F2D42] rounded-xl p-3 space-y-1 text-xs">
-                  <div className="flex justify-between text-slate-300">
+                  <div className="flex justify-between text-slate-300 tabular-nums">
                     <span>{t.requestedLabel}</span>
                     <span>${parsedPayoutAmount.toFixed(2)}</span>
                   </div>
-                  <div className="flex justify-between text-amber-300">
+                  <div className="flex justify-between text-amber-300 tabular-nums">
                     <span>{t.feeBreakdownLabel}</span>
                     <span>-${activePayoutFee.toFixed(2)}</span>
                   </div>
-                  <div className="flex justify-between text-sm font-black text-[#7DD3FC] pt-1 border-t border-[#1F2D42]">
+                  <div className="flex justify-between text-sm font-black text-[#7DD3FC] pt-1 border-t border-[#1F2D42] tabular-nums">
                     <span>{t.netReceiveLabel}</span>
                     <span>${netPayoutAmount.toFixed(2)}</span>
                   </div>
                 </div>
               )}
 
-              <p className="text-xs text-slate-300 flex items-center gap-1.5">
-                <Zap className="w-4 h-4 text-[#38BDF8] shrink-0" />
+              <p className="text-[11px] text-slate-400 flex items-center gap-1.5 leading-snug">
+                <Zap className="w-3.5 h-3.5 text-[#38BDF8] shrink-0" />
                 <span>{t.instantArrivalNote}</span>
               </p>
 
               {payoutError && (
-                <p className="text-sm text-rose-400 bg-rose-950/50 border border-rose-500/30 p-2.5 rounded-xl">
+                <p className="text-xs font-medium text-rose-400 bg-rose-950/50 border border-rose-500/30 p-2.5 rounded-xl">
                   {payoutError}
                 </p>
               )}
 
               {payoutMessage && (
-                <p className="text-sm text-sky-300 bg-sky-950/50 border border-[#38BDF8]/40 p-2.5 rounded-xl">
+                <p className="text-xs font-medium text-sky-300 bg-sky-950/50 border border-[#38BDF8]/40 p-2.5 rounded-xl">
                   {payoutMessage}
                 </p>
               )}
@@ -3600,9 +3618,9 @@ export default function App() {
               <button
                 type="submit"
                 disabled={sendingPayout || availableBalance <= activePayoutFee}
-                className="w-full bg-[#38BDF8] hover:bg-[#7DD3FC] disabled:opacity-45 text-[#070A0F] font-extrabold py-3.5 rounded-full flex items-center justify-center gap-2 transition text-base"
+                className="w-full bg-[#38BDF8] hover:bg-[#7DD3FC] disabled:opacity-45 text-[#070A0F] font-extrabold py-3.5 rounded-full flex items-center justify-center gap-2 transition text-sm tracking-wide"
               >
-                <Zap className="w-5 h-5" />
+                <Zap className="w-4 h-4" />
                 {sendingPayout ? t.sendingPayout : t.sendNowBtn}
               </button>
             </form>
