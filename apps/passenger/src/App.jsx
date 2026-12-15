@@ -99,22 +99,39 @@ const COUNTRY_CODES = [
   { code: '34', label: '🇪🇸 +34 (ESP)' }
 ];
 
-// Icono SVG de vehículo estilizado para la posición en vivo del conductor
+// Icono SVG de vehículo estilizado para la posición en vivo del conductor asignado
 const carMarkerIcon = L.divIcon({
   className: '',
   html: `
-    <div style="width:36px;height:36px;display:flex;align-items:center;justify-content:center;filter:drop-shadow(0 4px 10px rgba(56,189,248,0.65));">
-      <svg viewBox="0 0 64 64" width="32" height="32" fill="none" xmlns="http://www.w3.org/2000/svg">
-        <rect x="18" y="8" width="28" height="48" rx="10" fill="#0B1220" stroke="#38BDF8" stroke-width="3.5"/>
-        <rect x="22" y="18" width="20" height="12" rx="4" fill="#38BDF8" fill-opacity="0.35"/>
-        <rect x="22" y="37" width="20" height="9" rx="3" fill="#38BDF8" fill-opacity="0.2"/>
-        <circle cx="24" cy="11" r="2.2" fill="#E0F2FE"/>
-        <circle cx="40" cy="11" r="2.2" fill="#E0F2FE"/>
+    <div style="width:40px;height:40px;display:flex;align-items:center;justify-content:center;filter:drop-shadow(0 5px 12px rgba(56,189,248,0.65));">
+      <svg viewBox="0 0 64 64" width="34" height="34" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <rect x="19" y="7" width="26" height="50" rx="11" fill="#0B1220" stroke="#38BDF8" stroke-width="2.5"/>
+        <path d="M23 19C23 16.8 24.8 15 27 15H37C39.2 15 41 16.8 41 19L39.5 26.5H24.5L23 19Z" fill="#7DD3FC" fill-opacity="0.35"/>
+        <rect x="24.5" y="26.5" width="15" height="12" rx="3" fill="#0F172A" stroke="#38BDF8" stroke-opacity="0.3" stroke-width="1"/>
+        <line x1="23" y1="9.5" x2="28" y2="9.5" stroke="#E0F2FE" stroke-width="2" stroke-linecap="round"/>
+        <line x1="36" y1="9.5" x2="41" y2="9.5" stroke="#E0F2FE" stroke-width="2" stroke-linecap="round"/>
       </svg>
     </div>
   `,
-  iconSize: [36, 36],
-  iconAnchor: [18, 18],
+  iconSize: [40, 40],
+  iconAnchor: [20, 20],
+});
+
+// Icono más sutil para conductores disponibles en el mapa
+const nearbyDriverIcon = L.divIcon({
+  className: '',
+  html: `
+    <div style="width:32px;height:32px;display:flex;align-items:center;justify-content:center;opacity:0.9;filter:drop-shadow(0 3px 8px rgba(56,189,248,0.45));">
+      <svg viewBox="0 0 64 64" width="28" height="28" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <rect x="19" y="8" width="26" height="48" rx="10" fill="#0F172A" stroke="#60A5FA" stroke-width="2.5"/>
+        <rect x="23" y="18" width="18" height="10" rx="3" fill="#60A5FA" fill-opacity="0.3"/>
+        <circle cx="25" cy="11" r="1.8" fill="#E0F2FE"/>
+        <circle cx="39" cy="11" r="1.8" fill="#E0F2FE"/>
+      </svg>
+    </div>
+  `,
+  iconSize: [32, 32],
+  iconAnchor: [16, 16],
 });
 
 function urlBase64ToUint8Array(base64String) {
@@ -314,6 +331,7 @@ const TRANSLATIONS = {
       `Hola, soy ${name}. Sobre mi viaje asignado en Transy (${whenText}) desde ${pickup} hasta ${dropoff}.`,
     shareTripText: ({ driverName, vehicle, plate, pickup, dropoff, mapLink }) =>
       `Voy en camino en Transy.\nConductor: ${driverName} (${vehicle} • Placa ${plate})\nOrigen: ${pickup}\nDestino: ${dropoff}\nUbicación en vivo: ${mapLink}`,
+    driversNearby: (n) => (n === 1 ? '1 conductor cerca' : `${n} conductores cerca`),
     tiers: [
       { id: 'TRANSY X', name: 'TRANSY X', desc: 'Económico • 4 pasajeros', base: 4.5, perMile: 1.65, perMin: 0.25, eta: '3 min' },
       { id: 'TRANSY XL', name: 'TRANSY XL', desc: 'SUV / Grupos • 6 pasajeros', base: 7.5, perMile: 2.35, perMin: 0.35, eta: '5 min' },
@@ -454,6 +472,7 @@ const TRANSLATIONS = {
       `Hi, I'm ${name}. Regarding my assigned Transy ride (${whenText}) from ${pickup} to ${dropoff}.`,
     shareTripText: ({ driverName, vehicle, plate, pickup, dropoff, mapLink }) =>
       `I'm riding with Transy.\nDriver: ${driverName} (${vehicle} • Plate ${plate})\nPickup: ${pickup}\nDropoff: ${dropoff}\nLive location: ${mapLink}`,
+    driversNearby: (n) => (n === 1 ? '1 driver nearby' : `${n} drivers nearby`),
     tiers: [
       { id: 'TRANSY X', name: 'TRANSY X', desc: 'Economy • Up to 4 passengers', base: 4.5, perMile: 1.65, perMin: 0.25, eta: '3 min' },
       { id: 'TRANSY XL', name: 'TRANSY XL', desc: 'SUV / Groups • Up to 6 passengers', base: 7.5, perMile: 2.35, perMin: 0.35, eta: '5 min' },
@@ -487,6 +506,13 @@ export default function App() {
     localStorage.setItem('transy_lang', newLang);
   };
 
+  // Evita destello blanco del navegador al abrir el teclado en móviles
+  useEffect(() => {
+    document.documentElement.style.backgroundColor = '#05070B';
+    document.body.style.backgroundColor = '#05070B';
+    document.body.style.overscrollBehavior = 'none';
+  }, []);
+
   // Autenticación del pasajero
   const [session, setSession] = useState(null);
   const [authLoading, setAuthLoading] = useState(true);
@@ -502,6 +528,9 @@ export default function App() {
   const [authError, setAuthError] = useState('');
   const [submittingAuth, setSubmittingAuth] = useState(false);
   const [passengerProfile, setPassengerProfile] = useState(null);
+
+  // Conductores disponibles en tiempo real
+  const [onlineDrivers, setOnlineDrivers] = useState([]);
 
   // Notificaciones Push en segundo plano
   const [passengerPushReady, setPassengerPushReady] = useState(false);
@@ -582,6 +611,7 @@ export default function App() {
   const mapRef = useRef(null);
   const mapInstance = useRef(null);
   const layerGroup = useRef(null);
+  const nearbyDriversLayer = useRef(null);
   const lastBoundsRef = useRef(null);
   const lastFittedStageRef = useRef('');
   const pinAdjustModeRef = useRef(false);
@@ -642,6 +672,76 @@ export default function App() {
     2,
     '0'
   )}:${String(remainingWaitSeconds % 60).padStart(2, '0')}`;
+
+  // -------------------------------------------------------------------------
+  // Conductores disponibles en tiempo real (Supabase Realtime)
+  // -------------------------------------------------------------------------
+  useEffect(() => {
+    if (!session?.user) {
+      setOnlineDrivers([]);
+      return;
+    }
+
+    const fetchOnlineDrivers = async () => {
+      try {
+        const { data } = await supabase
+          .from('drivers')
+          .select('id, full_name, vehicle, plate, is_online, current_lat, current_lng, last_seen')
+          .eq('is_online', true);
+
+        if (Array.isArray(data)) {
+          const cutoff = Date.now() - 3 * 60 * 1000; // últimos 3 min
+          const valid = data.filter((d) => {
+            const hasCoords =
+              Number.isFinite(Number(d.current_lat)) &&
+              Number.isFinite(Number(d.current_lng));
+            if (!hasCoords) return false;
+            if (!d.last_seen) return true;
+            return new Date(d.last_seen).getTime() >= cutoff;
+          });
+          setOnlineDrivers(valid);
+        }
+      } catch {}
+    };
+
+    fetchOnlineDrivers();
+
+    const channel = supabase
+      .channel('online-drivers-passenger')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'drivers' },
+        () => fetchOnlineDrivers()
+      )
+      .subscribe();
+
+    const pollInterval = setInterval(fetchOnlineDrivers, 15000);
+
+    return () => {
+      clearInterval(pollInterval);
+      supabase.removeChannel(channel);
+    };
+  }, [session?.user?.id]);
+
+  // Dibujar marcadores de conductores disponibles en el mapa (cuando no hay viaje activo)
+  useEffect(() => {
+    if (!mapInstance.current || !nearbyDriversLayer.current) return;
+    nearbyDriversLayer.current.clearLayers();
+
+    if (trackedRide) return;
+
+    onlineDrivers.forEach((drv) => {
+      const lat = Number(drv.current_lat);
+      const lng = Number(drv.current_lng);
+      if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+
+      L.marker([lat, lng], { icon: nearbyDriverIcon })
+        .bindPopup(
+          `<div style="font-size:12px;"><strong>${drv.vehicle || 'Transy'}</strong><br/>${drv.full_name || 'Conductor'}</div>`
+        )
+        .addTo(nearbyDriversLayer.current);
+    });
+  }, [onlineDrivers, trackedRide?.id, session?.user?.id]);
 
   // -------------------------------------------------------------------------
   // Efectos: Sesión, perfil, lugares guardados, Push, PWA, viajes y alertas
@@ -1187,11 +1287,14 @@ export default function App() {
     });
 
     layerGroup.current = L.layerGroup().addTo(map);
+    nearbyDriversLayer.current = L.layerGroup().addTo(map);
     mapInstance.current = map;
 
     return () => {
       map.remove();
       mapInstance.current = null;
+      layerGroup.current = null;
+      nearbyDriversLayer.current = null;
     };
   }, [session?.user?.id]);
 
@@ -2344,10 +2447,10 @@ export default function App() {
   // Vista principal del pasajero: Mapa full-screen + Bottom Sheet azul oscuro
   // -------------------------------------------------------------------------
   const sheetHeightClass =
-    sheetState === 'expanded' ? 'max-h-[68dvh]' : 'max-h-[34dvh]';
+    sheetState === 'expanded' ? 'max-h-[72dvh]' : 'max-h-[38dvh]';
 
   return (
-    <div className="relative h-[100dvh] w-full overflow-hidden bg-[#05070B] text-[#F8FAFC] font-sans">
+    <div className="relative h-[100dvh] w-full overflow-hidden overscroll-none bg-[#05070B] text-[#F8FAFC] font-sans">
       {/* Mapa de fondo a pantalla completa */}
       <div ref={mapRef} className="fixed inset-0 z-0 bg-[#05070B]" />
 
@@ -2444,6 +2547,16 @@ export default function App() {
         </div>
       )}
 
+      {/* Indicador discreto de conductores cercanos cuando no hay viaje activo */}
+      {!trackedRide && onlineDrivers.length > 0 && (
+        <div className="fixed top-[72px] left-4 z-20 pointer-events-none">
+          <div className="bg-[#0B1220]/90 backdrop-blur-md border border-[#1E293B] px-3 py-1.5 rounded-full text-xs font-semibold text-blue-300 flex items-center gap-1.5 shadow-lg">
+            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+            <span>{t.driversNearby(onlineDrivers.length)}</span>
+          </div>
+        </div>
+      )}
+
       {/* Botón flotante para recentrar mapa */}
       <button
         type="button"
@@ -2454,12 +2567,12 @@ export default function App() {
         <LocateFixed className="w-4 h-4" />
       </button>
 
-      {/* Bottom Sheet interactivo (arrastrable o tocable para bajar/subir) */}
-      <div className="fixed bottom-0 inset-x-0 z-20 flex flex-col items-center px-0 sm:px-4 pb-0">
+      {/* Bottom Sheet interactivo (sin animación de max-height para evitar flash blanco con el teclado) */}
+      <div className="fixed bottom-0 inset-x-0 z-20 flex flex-col items-center px-0 sm:px-4 pb-0 bg-[#05070B]/0">
         <div
-          className={`w-full max-w-lg bg-[#0B1220]/95 backdrop-blur-xl border-t sm:border border-[#1E293B] rounded-t-3xl shadow-[0_-12px_40px_rgba(0,0,0,0.8)] ${sheetHeightClass} transition-[max-height] duration-300 ease-out flex flex-col overflow-hidden`}
+          className={`w-full max-w-lg bg-[#0B1220] border-t sm:border border-[#1E293B] rounded-t-3xl shadow-[0_-12px_40px_rgba(0,0,0,0.85)] ${sheetHeightClass} flex flex-col overflow-hidden`}
         >
-          {/* Tirador interactivo: desliza hacia abajo para compactar o arriba para desplegar */}
+          {/* Tirador interactivo */}
           <div
             role="button"
             tabIndex={0}
@@ -2478,7 +2591,7 @@ export default function App() {
             <div className="w-12 h-1.5 rounded-full bg-slate-500/80" />
           </div>
 
-          <div className="overflow-y-auto px-4 pt-1 pb-28 space-y-3.5">
+          <div className="overflow-y-auto overscroll-contain px-4 pt-1 pb-24 space-y-3">
             {verifyingPayment && (
               <div className="bg-blue-950/80 border border-[#3B82F6]/50 text-blue-200 p-3 rounded-2xl text-sm flex items-center gap-2">
                 <CreditCard className="w-4 h-4 text-[#60A5FA] animate-pulse shrink-0" />
@@ -3095,120 +3208,121 @@ export default function App() {
                   />
                 </div>
 
-                {/* Selección de tarifa con descuento y ahorro vs Uber/Lyft */}
-                <div className="space-y-2">
-                  {t.tiers.map((tier) => {
-                    const active = selectedTier === tier.id;
-                    const quote = hasCalculatedQuote ? getTierPricing(tier, routeStats) : null;
-                    return (
-                      <button
-                        key={tier.id}
-                        type="button"
-                        onClick={() => setSelectedTier(tier.id)}
-                        className={`w-full flex items-center justify-between px-3.5 py-3 rounded-2xl border transition text-left ${
-                          active
-                            ? 'bg-[#1D4ED8]/20 border-[#3B82F6] shadow-md shadow-blue-950/60'
-                            : 'bg-[#05070B] border-[#1E293B] hover:border-slate-700'
-                        }`}
-                      >
-                        <div className="flex items-center gap-3 min-w-0">
-                          <div
-                            className={`p-2.5 rounded-xl shrink-0 ${
+                {/* Las opciones de carros, método de pago y botón de confirmar
+                    solo aparecen cuando el pasajero ya eligió un destino con ruta calculada */}
+                {hasCalculatedQuote && (
+                  <>
+                    <div className="space-y-2">
+                      {t.tiers.map((tier) => {
+                        const active = selectedTier === tier.id;
+                        const quote = getTierPricing(tier, routeStats);
+                        return (
+                          <button
+                            key={tier.id}
+                            type="button"
+                            onClick={() => setSelectedTier(tier.id)}
+                            className={`w-full flex items-center justify-between px-3.5 py-3 rounded-2xl border transition text-left ${
                               active
-                                ? 'bg-[#1D4ED8] text-white'
-                                : 'bg-[#0B1220] text-slate-400 border border-[#1E293B]'
+                                ? 'bg-[#1D4ED8]/20 border-[#3B82F6] shadow-md shadow-blue-950/60'
+                                : 'bg-[#05070B] border-[#1E293B] hover:border-slate-700'
                             }`}
                           >
-                            <Car className="w-4 h-4" />
-                          </div>
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-2">
-                              <span className="font-bold text-sm text-white">{tier.name}</span>
-                              <span className="text-[11px] font-semibold text-[#60A5FA]">
-                                {isScheduled ? t.scheduledBadge : tier.eta}
-                              </span>
+                            <div className="flex items-center gap-3 min-w-0">
+                              <div
+                                className={`p-2.5 rounded-xl shrink-0 ${
+                                  active
+                                    ? 'bg-[#1D4ED8] text-white'
+                                    : 'bg-[#0B1220] text-slate-400 border border-[#1E293B]'
+                                }`}
+                              >
+                                <Car className="w-4 h-4" />
+                              </div>
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-2">
+                                  <span className="font-bold text-sm text-white">{tier.name}</span>
+                                  <span className="text-[11px] font-semibold text-[#60A5FA]">
+                                    {isScheduled ? t.scheduledBadge : tier.eta}
+                                  </span>
+                                </div>
+                                <div className="text-xs text-slate-400 truncate">{tier.desc}</div>
+                                {quote && quote.savings > 0 && (
+                                  <div className="inline-flex items-center mt-1 px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-[10px] font-bold text-emerald-300">
+                                    {lang === 'es'
+                                      ? `Ahorras $${quote.savings.toFixed(2)} vs otras apps`
+                                      : `Save $${quote.savings.toFixed(2)} vs other apps`}
+                                  </div>
+                                )}
+                              </div>
                             </div>
-                            <div className="text-xs text-slate-400 truncate">{tier.desc}</div>
-                            {quote && quote.savings > 0 && (
-                              <div className="inline-flex items-center mt-1 px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-[10px] font-bold text-emerald-300">
-                                {lang === 'es'
-                                  ? `Ahorras $${quote.savings.toFixed(2)} vs otras apps`
-                                  : `Save $${quote.savings.toFixed(2)} vs other apps`}
+
+                            {quote && (
+                              <div className="text-right shrink-0 pl-2">
+                                <div className="text-[11px] text-slate-500 line-through">
+                                  ${quote.marketFare.toFixed(2)}
+                                </div>
+                                <div className="font-black text-lg text-white leading-tight">
+                                  ${quote.transyFare.toFixed(2)}
+                                </div>
                               </div>
                             )}
-                          </div>
-                        </div>
+                          </button>
+                        );
+                      })}
+                    </div>
 
-                        {quote && (
-                          <div className="text-right shrink-0 pl-2">
-                            <div className="text-[11px] text-slate-500 line-through">
-                              ${quote.marketFare.toFixed(2)}
-                            </div>
-                            <div className="font-black text-lg text-white leading-tight">
-                              ${quote.transyFare.toFixed(2)}
-                            </div>
-                          </div>
-                        )}
+                    {/* Método de pago */}
+                    <div className="grid grid-cols-2 gap-1.5 bg-[#05070B] p-1 rounded-xl border border-[#1E293B]">
+                      <button
+                        type="button"
+                        onClick={() => setPaymentMode('online')}
+                        className={`py-2.5 px-2 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 ${
+                          paymentMode === 'online'
+                            ? 'bg-[#1D4ED8] text-white'
+                            : 'text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        <CreditCard className="w-4 h-4 shrink-0" />
+                        <span>{t.payOnlineOption}</span>
                       </button>
-                    );
-                  })}
-                </div>
+                      <button
+                        type="button"
+                        onClick={() => setPaymentMode('cash')}
+                        className={`py-2.5 px-2 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 ${
+                          paymentMode === 'cash'
+                            ? 'bg-[#1D4ED8] text-white'
+                            : 'text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        <Banknote className="w-4 h-4 shrink-0" />
+                        <span>{t.payDriverOption}</span>
+                      </button>
+                    </div>
 
-                {/* Método de pago */}
-                <div className="grid grid-cols-2 gap-1.5 bg-[#05070B] p-1 rounded-xl border border-[#1E293B]">
-                  <button
-                    type="button"
-                    onClick={() => setPaymentMode('online')}
-                    className={`py-2.5 px-2 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 ${
-                      paymentMode === 'online'
-                        ? 'bg-[#1D4ED8] text-white'
-                        : 'text-slate-400 hover:text-white'
-                    }`}
-                  >
-                    <CreditCard className="w-4 h-4 shrink-0" />
-                    <span>{t.payOnlineOption}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPaymentMode('cash')}
-                    className={`py-2.5 px-2 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 ${
-                      paymentMode === 'cash'
-                        ? 'bg-[#1D4ED8] text-white'
-                        : 'text-slate-400 hover:text-white'
-                    }`}
-                  >
-                    <Banknote className="w-4 h-4 shrink-0" />
-                    <span>{t.payDriverOption}</span>
-                  </button>
-                </div>
+                    {/* Botón principal */}
+                    {(() => {
+                      const activeTierObj =
+                        t.tiers.find((item) => item.id === selectedTier) || t.tiers[0];
+                      const activePrice = calculatePrice(activeTierObj);
 
-                {/* Botón principal */}
-                {(() => {
-                  const activeTierObj =
-                    t.tiers.find((item) => item.id === selectedTier) || t.tiers[0];
-                  const activePrice = hasCalculatedQuote
-                    ? calculatePrice(activeTierObj)
-                    : null;
-
-                  return (
-                    <button
-                      type="button"
-                      onClick={handleRequestRide}
-                      disabled={loading || verifyingPayment || !hasCalculatedQuote}
-                      className="w-full bg-[#1D4ED8] hover:bg-[#2563EB] disabled:opacity-45 disabled:cursor-not-allowed text-white font-extrabold py-3.5 rounded-2xl transition shadow-lg shadow-blue-950/70 text-base flex items-center justify-center gap-2"
-                    >
-                      {loading
-                        ? paymentMode === 'online'
-                          ? t.redirectingPayment
-                          : t.requesting
-                        : !hasCalculatedQuote
-                        ? t.completeFieldsBtn
-                        : paymentMode === 'online'
-                        ? `${t.payAndConfirmBtn} ${selectedTier} • $${activePrice}`
-                        : `${t.confirmBtn} ${selectedTier} • $${activePrice}`}
-                    </button>
-                  );
-                })()}
+                      return (
+                        <button
+                          type="button"
+                          onClick={handleRequestRide}
+                          disabled={loading || verifyingPayment}
+                          className="w-full bg-[#1D4ED8] hover:bg-[#2563EB] disabled:opacity-45 disabled:cursor-not-allowed text-white font-extrabold py-3.5 rounded-2xl transition shadow-lg shadow-blue-950/70 text-base flex items-center justify-center gap-2"
+                        >
+                          {loading
+                            ? paymentMode === 'online'
+                              ? t.redirectingPayment
+                              : t.requesting
+                            : paymentMode === 'online'
+                            ? `${t.payAndConfirmBtn} ${selectedTier} • $${activePrice}`
+                            : `${t.confirmBtn} ${selectedTier} • $${activePrice}`}
+                        </button>
+                      );
+                    })()}
+                  </>
+                )}
               </div>
             )}
           </div>
