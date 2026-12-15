@@ -1987,9 +1987,11 @@ export default function App() {
         const stageKey = `${targetRideId}-${targetRideStatus}`;
         if (lastFittedStageKeyRef.current !== stageKey) {
           lastFittedStageKeyRef.current = stageKey;
+          const bottomPad = isPendingOffer ? 340 : 250;
+          const topPad = isPendingOffer ? 110 : 120;
           mapInstanceRef.current.fitBounds(bounds, {
-            paddingTopLeft: [36, 120],
-            paddingBottomRight: [36, 250],
+            paddingTopLeft: [36, topPad],
+            paddingBottomRight: [36, bottomPad],
             maxZoom: 15
           });
         }
@@ -2821,10 +2823,10 @@ export default function App() {
         </button>
       </div>
 
-      {/* Ventana emergente de 20 segundos al recibir un viaje */}
+      {/* Tarjeta flotante de oferta de 20s (deja visible y usable toda la ruta en el mapa) */}
       {popupOfferRide && (
-        <div className="fixed inset-0 z-40 bg-[#070A0F]/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-4">
-          <div className="w-full max-w-md bg-[#0E1626] border-2 border-[#38BDF8] rounded-3xl p-5 shadow-[0_0_50px_rgba(56,189,248,0.3)] space-y-3.5">
+        <div className="fixed bottom-3 inset-x-0 z-40 px-3 pointer-events-none flex justify-center">
+          <div className="pointer-events-auto w-full max-w-md bg-[#0E1626]/95 backdrop-blur-xl border-2 border-[#38BDF8] rounded-3xl p-4 shadow-[0_12px_45px_rgba(0,0,0,0.9)] space-y-3">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <span className="px-2.5 py-1 rounded-full bg-[#38BDF8]/20 border border-[#38BDF8]/40 text-[#7DD3FC] text-[11px] font-extrabold uppercase tracking-wider">
@@ -2839,7 +2841,7 @@ export default function App() {
               </div>
             </div>
 
-            <div className="h-2 w-full rounded-full bg-[#070A0F] border border-[#1F2D42] overflow-hidden">
+            <div className="h-1.5 w-full rounded-full bg-[#070A0F] border border-[#1F2D42] overflow-hidden">
               <div
                 className={`h-full transition-all duration-1000 ${
                   offerSecondsLeft <= 5 ? 'bg-rose-500' : 'bg-[#38BDF8]'
@@ -2853,56 +2855,41 @@ export default function App() {
               />
             </div>
 
-            <div className="flex items-end justify-between gap-3 bg-[#070A0F] border border-[#1F2D42] rounded-2xl p-3.5">
+            <div className="flex items-center justify-between gap-3 bg-[#070A0F] border border-[#1F2D42] rounded-2xl px-3.5 py-2.5">
               <div>
                 <span className="text-[10px] uppercase tracking-widest text-sky-300 font-bold block">
                   {t.yourEarnings}
                 </span>
-                <p className="text-3xl font-black tracking-tight text-[#38BDF8] tabular-nums leading-tight mt-0.5">
+                <p className="text-2xl font-black tracking-tight text-[#38BDF8] tabular-nums leading-tight">
                   ${calcDriverEarnings(popupOfferRide).toFixed(2)}
                 </p>
               </div>
-              <div className="text-right">
-                <p className="text-sm font-bold text-white">
-                  {popupOfferRide.passenger_name || popupOfferRide.customer_name || t.defaultPassenger}
+              <div className="text-right text-xs">
+                <p className="font-bold text-white tabular-nums">
+                  {offerPickupText} → {offerTripText}
                 </p>
-                <p className="text-[11px] text-[#7DD3FC] font-semibold mt-0.5 tabular-nums">
+                <p className="text-[11px] text-[#7DD3FC] font-semibold tabular-nums mt-0.5">
                   {t.acceptanceRateLabel(computedAcceptanceRate)}
                 </p>
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-2 text-xs">
-              <div className="bg-[#070A0F] border border-[#1F2D42] rounded-xl px-3 py-2">
-                <span className="text-[10px] uppercase tracking-widest text-[#7DD3FC] font-bold block">
-                  {t.toPickupShort}
-                </span>
-                <p className="font-bold text-white text-sm mt-0.5 tabular-nums">{offerPickupText}</p>
-              </div>
-              <div className="bg-[#070A0F] border border-[#1F2D42] rounded-xl px-3 py-2">
-                <span className="text-[10px] uppercase tracking-widest text-[#38BDF8] font-bold block">
-                  {t.totalTripShort}
-                </span>
-                <p className="font-bold text-white text-sm mt-0.5 tabular-nums">{offerTripText}</p>
-              </div>
-            </div>
-
-            <div className="space-y-2 text-xs text-slate-200 bg-[#070A0F] border border-[#1F2D42] rounded-2xl p-3">
-              <p className="flex items-start gap-2">
-                <MapPin className="w-4 h-4 text-[#38BDF8] shrink-0 mt-0.5" />
-                <span className="truncate text-sm">{getPickupText(popupOfferRide)}</span>
+            <div className="space-y-1.5 text-xs text-slate-200 bg-[#070A0F] border border-[#1F2D42] rounded-2xl p-2.5">
+              <p className="flex items-center gap-2 truncate">
+                <MapPin className="w-4 h-4 text-[#38BDF8] shrink-0" />
+                <span className="truncate">{getPickupText(popupOfferRide)}</span>
               </p>
-              <p className="flex items-start gap-2">
-                <Navigation className="w-4 h-4 text-[#7DD3FC] shrink-0 mt-0.5" />
-                <span className="truncate text-sm">{getDropoffText(popupOfferRide)}</span>
+              <p className="flex items-center gap-2 truncate">
+                <Navigation className="w-4 h-4 text-[#7DD3FC] shrink-0" />
+                <span className="truncate">{getDropoffText(popupOfferRide)}</span>
               </p>
             </div>
 
-            <div className="grid grid-cols-2 gap-2.5 pt-1">
+            <div className="grid grid-cols-2 gap-2.5">
               <button
                 type="button"
                 onClick={() => handleDeclineOffer(popupOfferRide, 'declined')}
-                className="bg-[#070A0F] hover:bg-rose-950/60 text-rose-300 border border-rose-500/40 font-extrabold py-3.5 rounded-full flex items-center justify-center gap-1.5 transition text-sm"
+                className="bg-[#070A0F] hover:bg-rose-950/60 text-rose-300 border border-rose-500/40 font-extrabold py-3 rounded-full flex items-center justify-center gap-1.5 transition text-sm"
               >
                 <XCircle className="w-4 h-4" />
                 {t.declineRideBtn}
@@ -2911,7 +2898,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => updateStatus(popupOfferRide, 'accepted')}
-                className="bg-[#38BDF8] hover:bg-[#7DD3FC] text-[#070A0F] font-extrabold py-3.5 rounded-full flex items-center justify-center gap-1.5 transition text-sm shadow-lg shadow-sky-950/70"
+                className="bg-[#38BDF8] hover:bg-[#7DD3FC] text-[#070A0F] font-extrabold py-3 rounded-full flex items-center justify-center gap-1.5 transition text-sm shadow-lg shadow-sky-950/70"
               >
                 <CheckCircle2 className="w-4 h-4" />
                 {t.acceptRideBtn}
