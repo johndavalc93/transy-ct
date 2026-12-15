@@ -31,7 +31,8 @@ import {
   Star,
   MessageCircle,
   Timer,
-  Percent
+  Percent,
+  Menu
 } from 'lucide-react';
 import RideChatModal from './components/RideChatModal';
 import L from 'leaflet';
@@ -71,22 +72,36 @@ const COUNTRY_CODES = [
   { code: '34', label: '🇪🇸 +34 (ESP)' }
 ];
 
-// Icono SVG de vehículo estilizado para la posición en vivo del conductor
+// Icono SVG de vehículo estilizado y sobrio para la posición en vivo del conductor
 const carMarkerIcon = L.divIcon({
   className: '',
   html: `
-    <div style="width:36px;height:36px;display:flex;align-items:center;justify-content:center;filter:drop-shadow(0 4px 10px rgba(56,189,248,0.65));">
-      <svg viewBox="0 0 64 64" width="32" height="32" fill="none" xmlns="http://www.w3.org/2000/svg">
-        <rect x="18" y="8" width="28" height="48" rx="10" fill="#0E1626" stroke="#38BDF8" stroke-width="3.5"/>
-        <rect x="22" y="18" width="20" height="12" rx="4" fill="#38BDF8" fill-opacity="0.35"/>
-        <rect x="22" y="37" width="20" height="9" rx="3" fill="#38BDF8" fill-opacity="0.2"/>
-        <circle cx="24" cy="11" r="2.2" fill="#E0F2FE"/>
-        <circle cx="40" cy="11" r="2.2" fill="#E0F2FE"/>
+    <div style="width:42px;height:42px;display:flex;align-items:center;justify-content:center;filter:drop-shadow(0 6px 14px rgba(2,132,199,0.55));">
+      <svg viewBox="0 0 64 64" width="36" height="36" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <linearGradient id="carBodyGrad" x1="18" y1="6" x2="46" y2="58" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stop-color="#1E293B"/>
+            <stop offset="100%" stop-color="#090D16"/>
+          </linearGradient>
+          <linearGradient id="glassGrad" x1="22" y1="18" x2="42" y2="44" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stop-color="#7DD3FC" stop-opacity="0.45"/>
+            <stop offset="100%" stop-color="#0284C7" stop-opacity="0.18"/>
+          </linearGradient>
+        </defs>
+        <ellipse cx="32" cy="34" rx="15" ry="25" fill="#38BDF8" fill-opacity="0.14"/>
+        <rect x="19" y="7" width="26" height="50" rx="11" fill="url(#carBodyGrad)" stroke="#38BDF8" stroke-width="2"/>
+        <path d="M23 19C23 16.8 24.8 15 27 15H37C39.2 15 41 16.8 41 19L39.5 26.5H24.5L23 19Z" fill="url(#glassGrad)" stroke="#7DD3FC" stroke-opacity="0.4" stroke-width="1"/>
+        <rect x="24.5" y="26.5" width="15" height="12" rx="3" fill="#0F172A" stroke="#38BDF8" stroke-opacity="0.3" stroke-width="1"/>
+        <path d="M24.5 38.5H39.5L40.8 46.5C41.1 48.3 39.7 50 37.8 50H26.2C24.3 50 22.9 48.3 23.2 46.5L24.5 38.5Z" fill="#0B1324" stroke="#7DD3FC" stroke-opacity="0.25" stroke-width="1"/>
+        <line x1="23" y1="9.5" x2="28" y2="9.5" stroke="#E0F2FE" stroke-width="2" stroke-linecap="round"/>
+        <line x1="36" y1="9.5" x2="41" y2="9.5" stroke="#E0F2FE" stroke-width="2" stroke-linecap="round"/>
+        <line x1="23" y1="54.5" x2="28" y2="54.5" stroke="#38BDF8" stroke-width="1.8" stroke-linecap="round"/>
+        <line x1="36" y1="54.5" x2="41" y2="54.5" stroke="#38BDF8" stroke-width="1.8" stroke-linecap="round"/>
       </svg>
     </div>
   `,
-  iconSize: [36, 36],
-  iconAnchor: [18, 18],
+  iconSize: [42, 42],
+  iconAnchor: [21, 21],
 });
 
 // ---------------------------------------------------------------------------
@@ -226,7 +241,10 @@ const DRIVER_TEXT = {
     ratePassengerSubtitle: '¿Cómo fue tu experiencia con este pasajero?',
     passengerCommentPlaceholder: 'Nota opcional sobre el pasajero...',
     submitPassengerRatingBtn: 'Guardar calificación',
-    skipRatingBtn: 'Omitir'
+    skipRatingBtn: 'Omitir',
+    menuTitle: 'Menú del conductor',
+    menuAccountSection: 'Cuenta y configuración',
+    logoutBtn: 'Cerrar sesión'
   },
   en: {
     loadingAuth: 'Loading driver account...',
@@ -273,7 +291,7 @@ const DRIVER_TEXT = {
     onlineHeadline: "You're online",
     onlineSubtext: 'Looking for rides near you.',
     offlineHeadline: "You're offline",
-    offlineSubtext: 'Go online to receive requests.',
+    offlineSubtext: 'Go online to start receiving requests.',
     enablePushTitle: 'Enable background push alerts',
     pushActiveBadge: 'Alerts active',
     pushIosHint: 'On iPhone, add this app to your Home Screen first to enable push notifications.',
@@ -361,7 +379,10 @@ const DRIVER_TEXT = {
     ratePassengerSubtitle: 'How was your trip with this passenger?',
     passengerCommentPlaceholder: 'Optional note about passenger...',
     submitPassengerRatingBtn: 'Save rating',
-    skipRatingBtn: 'Skip'
+    skipRatingBtn: 'Skip',
+    menuTitle: 'Driver menu',
+    menuAccountSection: 'Account & settings',
+    logoutBtn: 'Sign out'
   }
 };
 
@@ -606,7 +627,8 @@ export default function App() {
   const [authError, setAuthError] = useState('');
   const [submittingAuth, setSubmittingAuth] = useState(false);
 
-  // Perfil y edición del conductor
+  // Menú desplegable de 3 rayas, perfil y edición del conductor
+  const [showDriverMenu, setShowDriverMenu] = useState(false);
   const [driverProfile, setDriverProfile] = useState(null);
   const [editingProfile, setEditingProfile] = useState(false);
   const [editCountry, setEditCountry] = useState('1');
@@ -1238,6 +1260,7 @@ export default function App() {
     setShowChatModal(false);
     setUnreadChatCount(0);
     setShowEarningsModal(false);
+    setShowDriverMenu(false);
     setEditingProfile(false);
     setRatingTargetRide(null);
     setPassword('');
@@ -2662,6 +2685,25 @@ export default function App() {
 
   return (
     <div className="relative h-[100dvh] w-full overflow-hidden bg-[#070A0F] text-[#F8FAFC] font-sans antialiased">
+      {/* Animación continua de barra de búsqueda tipo radar */}
+      <style>{`
+        @keyframes transyRadarSlide {
+          0% {
+            transform: translateX(-110%);
+          }
+          100% {
+            transform: translateX(320%);
+          }
+        }
+        .transy-radar-bar {
+          width: 38%;
+          height: 100%;
+          border-radius: 9999px;
+          background: linear-gradient(90deg, transparent, #38bdf8, #7dd3fc, transparent);
+          animation: transyRadarSlide 1.45s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+        }
+      `}</style>
+
       {/* Mapa de fondo a pantalla completa */}
       <div ref={mapContainerRef} className="fixed inset-0 z-0 bg-[#070A0F]" />
 
@@ -2673,8 +2715,8 @@ export default function App() {
         <div className="max-w-lg mx-auto flex items-center justify-between gap-2">
           <button
             type="button"
-            onClick={() => setEditingProfile((prev) => !prev)}
-            title={t.myProfileTitle}
+            onClick={() => setShowDriverMenu(true)}
+            title={t.menuTitle}
             className="w-11 h-11 rounded-full bg-[#0E1626]/90 border border-[#1F2D42] backdrop-blur-md shadow-xl flex items-center justify-center overflow-hidden shrink-0"
           >
             {driverProfile?.photo_url ? (
@@ -3082,6 +3124,7 @@ export default function App() {
                 </div>
               </div>
             ) : (
+              /* Estado en reposo limpio con barra animada y botón de 3 rayas */
               <div className="space-y-3 py-0.5">
                 <div className="flex items-start justify-between gap-3">
                   <div>
@@ -3092,63 +3135,26 @@ export default function App() {
                       {isOnline ? t.onlineSubtext : t.offlineSubtext}
                     </p>
                   </div>
+
                   <div className="flex items-center gap-1.5">
                     {renderLangSwitch()}
                     <button
                       type="button"
-                      onClick={() => setEditingProfile(true)}
-                      className="p-2 rounded-full bg-[#070A0F] border border-[#1F2D42] text-slate-300 hover:text-white transition"
-                      title={t.myProfileTitle}
+                      onClick={() => setShowDriverMenu(true)}
+                      aria-label={t.menuTitle}
+                      title={t.menuTitle}
+                      className="p-2.5 rounded-full bg-[#070A0F] hover:bg-[#162238] border border-[#1F2D42] text-[#38BDF8] transition"
                     >
-                      <Settings className="w-4 h-4" />
+                      <Menu className="w-4 h-4" />
                     </button>
                   </div>
                 </div>
 
                 {isOnline && (
                   <div className="h-1 w-full rounded-full bg-[#1F2D42] overflow-hidden">
-                    <div className="h-full w-2/3 bg-[#38BDF8] rounded-full animate-pulse" />
+                    <div className="transy-radar-bar" />
                   </div>
                 )}
-
-                <div className="flex items-center justify-between gap-2 bg-[#070A0F] border border-[#1F2D42] rounded-2xl px-3.5 py-2.5">
-                  <div className="min-w-0">
-                    <p className="text-sm font-bold text-white truncate">
-                      {driverProfile?.vehicle || t.defaultVehicle} ({driverProfile?.plate || 'CT'})
-                    </p>
-                    <div className="flex items-center gap-2 mt-0.5 flex-wrap text-[11px]">
-                      <span className="text-[#7DD3FC] font-medium">{gpsStatus}</span>
-                      <span className="text-slate-600">•</span>
-                      <span className="text-sky-300 font-semibold inline-flex items-center gap-0.5 tabular-nums">
-                        <Percent className="w-3 h-3" />
-                        {computedAcceptanceRate}%
-                      </span>
-                      <span className="text-slate-600">•</span>
-                      {hasStripeConnected ? (
-                        <span className="text-emerald-300 font-semibold inline-flex items-center gap-1">
-                          <CheckCircle2 className="w-3 h-3" />
-                          {t.stripeConnectedBadge}
-                        </span>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => setEditingProfile(true)}
-                          className="text-amber-300 hover:text-amber-200 font-semibold underline"
-                        >
-                          {t.payoutMethodMissing} ({t.configurePayoutBtn})
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={handleLogout}
-                    className="p-2 rounded-full bg-[#0E1626] border border-[#1F2D42] text-slate-300 hover:text-rose-300 shrink-0 transition"
-                    title="Logout"
-                  >
-                    <LogOut className="w-4 h-4" />
-                  </button>
-                </div>
 
                 <button
                   type="button"
@@ -3167,6 +3173,111 @@ export default function App() {
           </div>
         </div>
       </div>
+
+      {/* Menú desplegable desde las 3 rayas con botón X para cerrar */}
+      {showDriverMenu && (
+        <div
+          onClick={() => setShowDriverMenu(false)}
+          className="fixed inset-0 z-50 bg-[#070A0F]/85 backdrop-blur-sm flex items-end sm:items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md bg-[#0E1626] border border-[#1F2D42] rounded-3xl p-5 shadow-2xl space-y-4"
+          >
+            <div className="flex items-center justify-between border-b border-[#1F2D42] pb-3">
+              <div>
+                <span className="text-[10px] font-bold uppercase tracking-widest text-[#38BDF8] block">
+                  {t.menuTitle}
+                </span>
+                <h2 className="text-base font-extrabold text-white tracking-tight mt-0.5">
+                  {driverProfile?.full_name || t.defaultDriver}
+                </h2>
+                <p className="text-xs text-slate-400">
+                  {driverProfile?.vehicle || t.defaultVehicle} ({driverProfile?.plate || 'CT'})
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowDriverMenu(false)}
+                aria-label={t.cancel}
+                className="p-2 rounded-full bg-[#070A0F] hover:bg-[#1F2D42] text-slate-300 hover:text-white transition"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="bg-[#070A0F] border border-[#1F2D42] rounded-2xl p-3.5 space-y-2 text-xs">
+              <div className="flex items-center justify-between">
+                <span className="text-slate-400">GPS</span>
+                <span className="font-bold text-[#7DD3FC]">{gpsStatus}</span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-slate-400">{t.acceptanceRateLabel(computedAcceptanceRate).split(':')[0]}</span>
+                <span className="font-bold text-sky-300 tabular-nums">{computedAcceptanceRate}%</span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-slate-400">Stripe</span>
+                {hasStripeConnected ? (
+                  <span className="font-bold text-emerald-300 inline-flex items-center gap-1">
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    {t.stripeConnectedBadge}
+                  </span>
+                ) : (
+                  <span className="font-bold text-amber-300">{t.payoutMethodMissing}</span>
+                )}
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowDriverMenu(false);
+                  setEditingProfile(true);
+                }}
+                className="w-full py-3 px-4 rounded-2xl bg-[#070A0F] hover:bg-[#162238] border border-[#1F2D42] text-white font-bold text-sm flex items-center justify-between transition"
+              >
+                <span className="flex items-center gap-2.5">
+                  <Settings className="w-4 h-4 text-[#38BDF8]" />
+                  {t.myProfileTitle}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setShowDriverMenu(false);
+                  setPayoutMessage('');
+                  setPayoutError('');
+                  setEarningsPeriod('day');
+                  setShowEarningsModal(true);
+                }}
+                className="w-full py-3 px-4 rounded-2xl bg-[#070A0F] hover:bg-[#162238] border border-[#1F2D42] text-white font-bold text-sm flex items-center justify-between transition"
+              >
+                <span className="flex items-center gap-2.5">
+                  <Wallet className="w-4 h-4 text-[#38BDF8]" />
+                  {t.earningsTitle}
+                </span>
+                <span className="text-xs font-extrabold text-[#38BDF8] tabular-nums">
+                  ${availableBalance.toFixed(2)}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setShowDriverMenu(false);
+                  handleLogout();
+                }}
+                className="w-full py-3 px-4 rounded-2xl bg-rose-950/40 hover:bg-rose-950/70 border border-rose-500/30 text-rose-300 font-bold text-sm flex items-center justify-center gap-2 transition"
+              >
+                <LogOut className="w-4 h-4" />
+                <span>{t.logoutBtn}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Modal de chat en vivo con el pasajero */}
       <RideChatModal
@@ -3426,7 +3537,7 @@ export default function App() {
         </div>
       )}
 
-      {/* Modal de Ganancias y Retiros (tipografía refinada + tabular-nums) */}
+      {/* Modal de Ganancias y Retiros */}
       {showEarningsModal && (
         <div
           onClick={() => setShowEarningsModal(false)}
