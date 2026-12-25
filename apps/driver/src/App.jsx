@@ -971,7 +971,7 @@ export default function App() {
       () => {
         setGpsStatus(t.gpsApprox);
       },
-      { enableHighAccuracy: true, maximumAge: 5000, timeout: 10000 }
+      { enableHighAccuracy: true, maximumAge: 3000, timeout: 12000 }
     );
 
     return () => navigator.geolocation.clearWatch(watchId);
@@ -1614,6 +1614,56 @@ export default function App() {
       ['accepted', 'arrived', 'in_progress'].includes(r.status) &&
       (!r.driver_id || r.driver_id === userId)
   );
+
+  // Mantener pantalla encendida (Screen Wake Lock) y refrescar al volver a la app
+  useEffect(() => {
+    if (!session?.user?.id || (!isOnline && !activeRide)) return;
+
+    let wakeLock = null;
+    let cancelled = false;
+
+    const requestLock = async () => {
+      try {
+        if ('wakeLock' in navigator && document.visibilityState === 'visible') {
+          wakeLock = await navigator.wakeLock.request('screen');
+        }
+      } catch {}
+    };
+
+    const refreshLocationOnResume = () => {
+      if (!navigator.geolocation) return;
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          if (cancelled) return;
+          setDriverCoords([pos.coords.latitude, pos.coords.longitude]);
+          setGpsStatus(t.gpsLive);
+        },
+        () => {
+          if (cancelled) return;
+          setGpsStatus(t.gpsApprox);
+        },
+        { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 }
+      );
+    };
+
+    const handleVisibility = () => {
+      if (cancelled) return;
+      if (document.visibilityState === 'visible') {
+        requestLock();
+        fetchRides();
+        refreshLocationOnResume();
+      }
+    };
+
+    requestLock();
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    return () => {
+      cancelled = true;
+      document.removeEventListener('visibilitychange', handleVisibility);
+      wakeLock?.release?.().catch(() => {});
+    };
+  }, [session?.user?.id, isOnline, Boolean(activeRide)]);
 
   useEffect(() => {
     if (!session?.user?.id || !activeRide?.id) {
