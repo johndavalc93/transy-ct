@@ -98,6 +98,30 @@ const COUNTRY_CODES = [
   { code: '34', label: '🇪🇸 +34 (ESP)' }
 ];
 
+const AIRPORT_SHORTCUTS = [
+  {
+    id: 'BDL',
+    label: 'BDL',
+    address: 'Bradley International Airport (BDL), Windsor Locks, CT',
+    lat: 41.9389,
+    lng: -72.6832
+  },
+  {
+    id: 'JFK',
+    label: 'JFK',
+    address: 'John F. Kennedy International Airport (JFK), Queens, NY',
+    lat: 40.6413,
+    lng: -73.7781
+  },
+  {
+    id: 'BOS',
+    label: 'BOS',
+    address: 'Boston Logan International Airport (BOS), Boston, MA',
+    lat: 42.3656,
+    lng: -71.0096
+  }
+];
+
 // Icono SVG de vehículo estilizado para la posición en vivo del conductor asignado
 const carMarkerIcon = L.divIcon({
   className: '',
@@ -530,6 +554,7 @@ export default function App() {
 
   // Conductores disponibles en tiempo real
   const [onlineDrivers, setOnlineDrivers] = useState([]);
+  const [networkTick, setNetworkTick] = useState(0);
 
   // Notificaciones Push en segundo plano
   const [passengerPushReady, setPassengerPushReady] = useState(false);
@@ -621,6 +646,18 @@ export default function App() {
 
   const trackedRide = rides.find((r) => r.id === currentRideId);
 
+  // Reconexión automática al recuperar señal (Wi-Fi <-> datos móviles)
+  useEffect(() => {
+    const handleOnline = () => {
+      setNetworkTick((prev) => prev + 1);
+      if (mapInstance.current) {
+        mapInstance.current.invalidateSize();
+      }
+    };
+    window.addEventListener('online', handleOnline);
+    return () => window.removeEventListener('online', handleOnline);
+  }, []);
+
   // Gestos y toque en el tirador del bottom sheet para bajar o desplegar
   const handleGripPointerDown = (e) => {
     dragStartYRef.current = e.clientY;
@@ -672,7 +709,7 @@ export default function App() {
     }
 
     const channel = supabase
-      .channel(`passenger-unread-${trackedRide.id}`)
+      .channel(`passenger-unread-${trackedRide.id}-${networkTick}`)
       .on(
         'postgres_changes',
         {
@@ -693,7 +730,7 @@ export default function App() {
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [session?.user?.id, trackedRide?.id, showChatModal]);
+  }, [session?.user?.id, trackedRide?.id, showChatModal, networkTick]);
 
   const arrivedAtMs = trackedRide?.arrived_at
     ? new Date(trackedRide.arrived_at).getTime()
@@ -742,7 +779,7 @@ export default function App() {
     fetchOnlineDrivers();
 
     const channel = supabase
-      .channel('online-drivers-passenger')
+      .channel(`online-drivers-passenger-${networkTick}`)
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'drivers' },
@@ -756,7 +793,7 @@ export default function App() {
       clearInterval(pollInterval);
       supabase.removeChannel(channel);
     };
-  }, [session?.user?.id]);
+  }, [session?.user?.id, networkTick]);
 
   // Dibujar marcadores de conductores disponibles en el mapa (cuando no hay viaje activo)
   useEffect(() => {
@@ -1078,7 +1115,7 @@ export default function App() {
     if (!session?.user) return;
     fetchRides();
     const channel = supabase
-      .channel('rides-realtime-passenger')
+      .channel(`rides-realtime-passenger-${networkTick}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'rides' }, () => {
         fetchRides();
       })
@@ -1087,7 +1124,7 @@ export default function App() {
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [session?.user?.id]);
+  }, [session?.user?.id, networkTick]);
 
   useEffect(() => {
     if (!session?.user || !currentRideId) return;
@@ -2792,7 +2829,9 @@ export default function App() {
                             className="bg-[#05070B] hover:bg-[#1E293B] text-slate-200 border border-[#1E293B] font-bold py-2.5 rounded-xl text-sm flex items-center justify-center gap-1.5 transition"
                           >
                             <Share2 className="w-4 h-4 text-[#60A5FA]" />
-                            <span className="truncate">{assignedPhone ? 'Share' : t.shareTripBtn}</span>
+                            <span className="truncate">
+                              {assignedPhone ? (lang === 'es' ? 'Compartir' : 'Share') : t.shareTripBtn}
+                            </span>
                           </button>
 
                           {assignedPhone && (
@@ -3106,7 +3145,7 @@ export default function App() {
                   </div>
                 </div>
 
-                {/* Lugares guardados + acciones rápidas en una sola fila deslizable */}
+                {/* Lugares guardados + aeropuertos + acciones rápidas en una sola fila deslizable */}
                 <div className="flex items-center gap-2 overflow-x-auto pb-0.5 no-scrollbar">
                   <button
                     type="button"
@@ -3143,6 +3182,23 @@ export default function App() {
                     {pinAdjustMode ? <Check className="w-3.5 h-3.5" /> : <Move className="w-3.5 h-3.5" />}
                     {pinAdjustMode ? t.pinModeActive : t.pinModeBtn}
                   </button>
+
+                  {AIRPORT_SHORTCUTS.map((airport) => (
+                    <button
+                      key={airport.id}
+                      type="button"
+                      onClick={() => {
+                        setDropoffText(airport.address);
+                        setDropoffCoords({ lat: airport.lat, lng: airport.lng });
+                        setHasDropoffSelected(true);
+                        setDropoffSuggestions([]);
+                      }}
+                      className="shrink-0 px-3 py-1.5 rounded-full bg-[#05070B] hover:bg-[#1E293B] border border-[#1E293B] hover:border-[#3B82F6] text-xs font-bold text-sky-300 flex items-center gap-1.5 transition"
+                    >
+                      <Navigation className="w-3 h-3 text-[#60A5FA]" />
+                      <span>{airport.label}</span>
+                    </button>
+                  ))}
 
                   {savedPlaces.map((place) => (
                     <div
