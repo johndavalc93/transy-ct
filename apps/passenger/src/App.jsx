@@ -30,7 +30,6 @@ import {
   Bell,
   BellRing,
   RotateCcw,
-  Search,
   Bookmark,
   Plus
 } from 'lucide-react';
@@ -273,7 +272,7 @@ const TRANSLATIONS = {
     savePlacePrompt: 'Nombre para este lugar (ej. Casa, Trabajo, Aeropuerto):',
     savedPlaceAdded: 'Lugar guardado en tus favoritos.',
     searchingAddr: 'Buscando sugerencias...',
-    quotePendingHint: 'Selecciona una dirección de recogida y destino de la lista para calcular la tarifa.',
+    quotePendingHint: 'Elige una dirección de recogida y destino de la lista de sugerencias para calcular tu tarifa exacta.',
     calculatingRoute: 'Calculando ruta y tarifa...',
     paymentMethodLabel: 'Método de pago',
     payOnlineOption: 'Tarjeta / Apple Pay',
@@ -414,7 +413,7 @@ const TRANSLATIONS = {
     savePlacePrompt: 'Name for this place (e.g. Home, Work, Airport):',
     savedPlaceAdded: 'Saved to your favorites.',
     searchingAddr: 'Searching suggestions...',
-    quotePendingHint: 'Select a pickup and destination address from the list to calculate your fare.',
+    quotePendingHint: 'Select a pickup and destination from the suggestions list to calculate your exact fare.',
     calculatingRoute: 'Calculating route and fare...',
     paymentMethodLabel: 'Payment method',
     payOnlineOption: 'Card / Apple Pay',
@@ -1609,55 +1608,6 @@ export default function App() {
     }
   };
 
-  const geocodeExactText = async (rawText, type) => {
-    const clean = rawText.trim();
-    if (!clean) return null;
-
-    const withoutHouseNum = clean.replace(/^\d+\s+/, '');
-    const queries = Array.from(
-      new Set([
-        clean,
-        `${clean}, CT`,
-        withoutHouseNum !== clean ? `${withoutHouseNum}, CT` : null
-      ].filter(Boolean))
-    );
-
-    for (const q of queries) {
-      const data = await queryNominatim(q, true);
-      if (data.length > 0) {
-        const sorted = [...data].sort(
-          (a, b) =>
-            distanceApprox(pickupCoords.lat, pickupCoords.lng, parseFloat(a.lat), parseFloat(a.lon)) -
-            distanceApprox(pickupCoords.lat, pickupCoords.lng, parseFloat(b.lat), parseFloat(b.lon))
-        );
-        const coords = { lat: parseFloat(sorted[0].lat), lng: parseFloat(sorted[0].lon) };
-        if (type === 'pickup') {
-          setPickupCoords(coords);
-          setHasPickupSelected(true);
-        } else {
-          setDropoffCoords(coords);
-          setHasDropoffSelected(true);
-        }
-        return coords;
-      }
-    }
-
-    const fallbackList = await queryPhotonFallback(`${clean}, CT`, clean);
-    if (fallbackList.length > 0) {
-      const coords = { lat: fallbackList[0].lat, lng: fallbackList[0].lng };
-      if (type === 'pickup') {
-        setPickupCoords(coords);
-        setHasPickupSelected(true);
-      } else {
-        setDropoffCoords(coords);
-        setHasDropoffSelected(true);
-      }
-      return coords;
-    }
-
-    return null;
-  };
-
   const formatSuggestionsList = (rawItems, typedTrimmed) => {
     const sorted = [...rawItems].sort(
       (a, b) =>
@@ -1905,6 +1855,42 @@ export default function App() {
       return;
     }
 
+    // Bloquea la solicitud si no hay coordenadas confirmadas de la lista / GPS / pin
+    if (!hasPickupSelected || !hasDropoffSelected) {
+      setDbError(t.quotePendingHint);
+      return;
+    }
+
+    // Bloquea la solicitud si la ruta real en OSRM no se ha calculado
+    if (
+      !routeStats ||
+      !Number.isFinite(Number(routeStats.miles)) ||
+      Number(routeStats.miles) <= 0 ||
+      !Number.isFinite(Number(routeStats.minutes)) ||
+      Number(routeStats.minutes) <= 0
+    ) {
+      setDbError(t.calculatingRoute);
+      return;
+    }
+
+    const resolvedPickup = pickupCoords;
+    const resolvedDropoff = dropoffCoords;
+
+    if (
+      !Number.isFinite(Number(resolvedPickup?.lat)) ||
+      !Number.isFinite(Number(resolvedPickup?.lng)) ||
+      !Number.isFinite(Number(resolvedDropoff?.lat)) ||
+      !Number.isFinite(Number(resolvedDropoff?.lng))
+    ) {
+      setDbError(t.quotePendingHint);
+      return;
+    }
+
+    const activeRoute = {
+      miles: Number(routeStats.miles),
+      minutes: Number(routeStats.minutes),
+    };
+
     const whenLabel = formatScheduleText(isScheduled, scheduledDate, scheduledTime);
     const storedPickup = isScheduled ? `${basePickup} [${whenLabel}]` : basePickup;
 
@@ -1913,38 +1899,12 @@ export default function App() {
     setPaymentNotice(null);
 
     try {
-      let resolvedPickup = pickupCoords;
-      let resolvedDropoff = dropoffCoords;
-
-      const withTimeout = (promise, ms = 3000) =>
-        Promise.race([
-          promise,
-          new Promise((resolve) => setTimeout(() => resolve(null), ms))
-        ]);
-
-      if (!hasPickupSelected && pickupText.trim()) {
-        const p = await withTimeout(geocodeExactText(basePickup, 'pickup'));
-        if (p) resolvedPickup = p;
-      }
-      if (!hasDropoffSelected && finalDropoff) {
-        const d = await withTimeout(geocodeExactText(finalDropoff, 'dropoff'));
-        if (d) resolvedDropoff = d;
-      }
-
-      const activeRoute =
-        routeStats && Number(routeStats.miles) > 0
-          ? routeStats
-          : { miles: 9.8, minutes: 18 };
-
       const tierObj = t.tiers.find((item) => item.id === selectedTier) || t.tiers[0];
       const pricing = getTierPricing(tierObj, activeRoute);
-      const fare = pricing
-        ? pricing.transyFare
-        : +(
-            tierObj.base +
-            activeRoute.miles * tierObj.perMile +
-            activeRoute.minutes * tierObj.perMin
-          ).toFixed(2);
+      if (!pricing) {
+        throw new Error(t.quotePendingHint);
+      }
+      const fare = pricing.transyFare;
 
       if (paymentMode === 'online') {
         const controller = new AbortController();
@@ -3059,6 +3019,14 @@ export default function App() {
                     {searchingField === 'dropoff' && (
                       <div className="text-xs text-slate-400 mt-1 px-1">{t.searchingAddr}</div>
                     )}
+                    {dropoffText.trim().length > 2 &&
+                      !hasDropoffSelected &&
+                      dropoffSuggestions.length === 0 &&
+                      searchingField !== 'dropoff' && (
+                        <p className="text-[11px] text-amber-300/90 mt-1.5 px-1">
+                          {t.quotePendingHint}
+                        </p>
+                      )}
                     {dropoffSuggestions.length > 0 && (
                       <div className="absolute left-0 right-0 mt-1.5 bg-[#0B1220] border border-[#1E293B] rounded-2xl shadow-2xl z-40 overflow-hidden max-h-52 overflow-y-auto">
                         {dropoffSuggestions.map((item, idx) => (
