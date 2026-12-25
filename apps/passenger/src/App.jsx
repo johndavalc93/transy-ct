@@ -537,6 +537,7 @@ export default function App() {
   // Modales: foto del conductor, chat en vivo, historial/recibos y calificación/propina
   const [expandedDriverModal, setExpandedDriverModal] = useState(false);
   const [showChatModal, setShowChatModal] = useState(false);
+  const [unreadChatCount, setUnreadChatCount] = useState(0);
   const [showHistoryModal, setShowHistoryModal] = useState(false);
   const [selectedReceiptRide, setSelectedReceiptRide] = useState(null);
 
@@ -658,6 +659,41 @@ export default function App() {
     }, 1000);
     return () => clearInterval(interval);
   }, [trackedRide?.status, trackedRide?.id, trackedRide?.arrived_at]);
+
+  // Escucha mensajes nuevos del conductor aunque el modal de chat esté cerrado
+  useEffect(() => {
+    if (!session?.user?.id || !trackedRide?.id) {
+      setUnreadChatCount(0);
+      return;
+    }
+
+    if (showChatModal) {
+      setUnreadChatCount(0);
+    }
+
+    const channel = supabase
+      .channel(`passenger-unread-${trackedRide.id}`)
+      .on(
+        'postgres_changes',
+        {
+          event: 'INSERT',
+          schema: 'public',
+          table: 'ride_messages',
+          filter: `ride_id=eq.${trackedRide.id}`
+        },
+        (payload) => {
+          if (payload?.new?.sender_role === 'driver' && !showChatModal) {
+            setUnreadChatCount((prev) => prev + 1);
+            playAlertChime(true);
+          }
+        }
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [session?.user?.id, trackedRide?.id, showChatModal]);
 
   const arrivedAtMs = trackedRide?.arrived_at
     ? new Date(trackedRide.arrived_at).getTime()
@@ -1829,6 +1865,7 @@ export default function App() {
     setAuthPassword('');
     setAuthConfirmPassword('');
     setShowChatModal(false);
+    setUnreadChatCount(0);
     setShowHistoryModal(false);
   };
 
@@ -2046,6 +2083,7 @@ export default function App() {
     setRouteStats(null);
     setExpandedDriverModal(false);
     setShowChatModal(false);
+    setUnreadChatCount(0);
     setSheetState('compact');
     setPickupText('');
     setDropoffText('');
@@ -2727,11 +2765,19 @@ export default function App() {
                         <div className="grid grid-cols-2 gap-2">
                           <button
                             type="button"
-                            onClick={() => setShowChatModal(true)}
-                            className="bg-[#1D4ED8] hover:bg-[#2563EB] text-white font-bold py-2.5 rounded-xl text-sm flex items-center justify-center gap-1.5 transition"
+                            onClick={() => {
+                              setUnreadChatCount(0);
+                              setShowChatModal(true);
+                            }}
+                            className="relative bg-[#1D4ED8] hover:bg-[#2563EB] text-white font-bold py-2.5 rounded-xl text-sm flex items-center justify-center gap-1.5 transition"
                           >
                             <MessageCircle className="w-4 h-4" />
                             {t.chatBtn}
+                            {unreadChatCount > 0 && (
+                              <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-rose-600 text-white text-[10px] font-black flex items-center justify-center">
+                                {unreadChatCount}
+                              </span>
+                            )}
                           </button>
 
                           <button
@@ -3533,11 +3579,26 @@ export default function App() {
                       className="bg-[#05070B] border border-[#1E293B] rounded-2xl p-3.5 space-y-2"
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-bold text-[#60A5FA]">
-                          {item.service_type || 'TRANSY'} •{' '}
-                          {new Date(item.created_at).toLocaleDateString()}
-                        </span>
-                        <span className="text-base font-extrabold text-white">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span className="text-xs font-bold text-[#60A5FA] truncate">
+                            {item.service_type || 'TRANSY'} •{' '}
+                            {new Date(item.created_at).toLocaleDateString()}
+                          </span>
+                          <span
+                            className={`text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0 ${
+                              item.payment_status === 'refunded'
+                                ? 'text-amber-300 bg-amber-500/15 border border-amber-500/30'
+                                : t.statuses[item.status]?.color || 'bg-slate-800 text-slate-200'
+                            }`}
+                          >
+                            {item.payment_status === 'refunded'
+                              ? lang === 'es'
+                                ? 'Reembolsado'
+                                : 'Refunded'
+                              : t.statuses[item.status]?.badge || item.status}
+                          </span>
+                        </div>
+                        <span className="text-base font-extrabold text-white shrink-0">
                           ${totalItem.toFixed(2)}
                         </span>
                       </div>
