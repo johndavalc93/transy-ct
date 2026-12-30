@@ -110,7 +110,7 @@ const carMarkerIcon = L.divIcon({
 const DRIVER_TEXT = {
   es: {
     loadingAuth: 'Cargando cuenta de conductor...',
-    portalTitle: 'TRANSY DRIVER',
+    portalTitle: 'VAYKO DRIVER',
     portalSubtitle: 'Portal de conductores',
     loginTab: 'Iniciar Sesión',
     signupTab: 'Crear Cuenta',
@@ -140,9 +140,9 @@ const DRIVER_TEXT = {
     processing: 'Procesando...',
     loginBtn: 'Entrar',
     signupBtn: 'Crear Cuenta',
-    defaultDriver: 'Conductor Transy',
-    defaultVehicle: 'Vehículo Transy',
-    defaultPassenger: 'Pasajero Transy',
+    defaultDriver: 'Conductor Vayko',
+    defaultVehicle: 'Vehículo Vayko',
+    defaultPassenger: 'Pasajero Vayko',
     gpsSearching: 'GPS...',
     gpsLive: 'GPS activo',
     gpsApprox: 'GPS aprox.',
@@ -248,7 +248,7 @@ const DRIVER_TEXT = {
   },
   en: {
     loadingAuth: 'Loading driver account...',
-    portalTitle: 'TRANSY DRIVER',
+    portalTitle: 'VAYKO DRIVER',
     portalSubtitle: 'Driver portal',
     loginTab: 'Sign In',
     signupTab: 'Create Account',
@@ -278,9 +278,9 @@ const DRIVER_TEXT = {
     processing: 'Processing...',
     loginBtn: 'Sign In',
     signupBtn: 'Create Account',
-    defaultDriver: 'Transy Driver',
-    defaultVehicle: 'Transy Vehicle',
-    defaultPassenger: 'Transy Passenger',
+    defaultDriver: 'Vayko Driver',
+    defaultVehicle: 'Vayko Vehicle',
+    defaultPassenger: 'Vayko Passenger',
     gpsSearching: 'GPS...',
     gpsLive: 'GPS live',
     gpsApprox: 'GPS approx.',
@@ -564,7 +564,7 @@ const prepareImageBlob = async (file) => {
 export default function App() {
   // Idioma
   const [lang, setLang] = useState(() => {
-    const saved = localStorage.getItem('transy_driver_lang');
+    const saved = localStorage.getItem('vayko_driver_lang') || localStorage.getItem('transy_driver_lang');
     if (saved === 'en' || saved === 'es') return saved;
     return navigator.language?.toLowerCase().startsWith('es') ? 'es' : 'en';
   });
@@ -572,7 +572,7 @@ export default function App() {
 
   const changeLang = (nextLang) => {
     setLang(nextLang);
-    localStorage.setItem('transy_driver_lang', nextLang);
+    localStorage.setItem('vayko_driver_lang', nextLang);
   };
 
   // Corte de día automático en zona horaria de Connecticut (reinicia a $0.00 a medianoche)
@@ -661,9 +661,10 @@ export default function App() {
   const [payoutError, setPayoutError] = useState('');
 
   // Estado operativo, viajes, cronómetro de espera y GPS
-  const [isOnline, setIsOnline] = useState(
-    () => localStorage.getItem('transy_driver_online') !== '0'
-  );
+  const [isOnline, setIsOnline] = useState(() => {
+    const saved = localStorage.getItem('vayko_driver_online') ?? localStorage.getItem('transy_driver_online');
+    return saved !== '0';
+  });
   const [rides, setRides] = useState([]);
   const [loading, setLoading] = useState(false);
   const [dbError, setDbError] = useState(null);
@@ -1335,7 +1336,7 @@ export default function App() {
     setDbError(null);
     const next = !isOnline;
     setIsOnline(next);
-    localStorage.setItem('transy_driver_online', next ? '1' : '0');
+    localStorage.setItem('vayko_driver_online', next ? '1' : '0');
   };
 
   const userId = session?.user?.id;
@@ -2153,20 +2154,20 @@ export default function App() {
       await recordAcceptanceStat(true);
       notifyPassengerPush(
         rideObj,
-        'Transy • Conductor asignado',
+        'Vayko • Conductor asignado',
         `${driverProfile?.full_name || 'Tu conductor'} va en camino (${driverProfile?.vehicle || ''} • ${driverProfile?.plate || ''}).`
       );
     } else if (status === 'arrived') {
       setNowTick(Date.now());
       notifyPassengerPush(
         rideObj,
-        'Transy • ¡Tu conductor llegó al punto!',
+        'Vayko • ¡Tu conductor llegó al punto!',
         `${driverProfile?.full_name || 'Tu conductor'} ya llegó por ti. Tienes 5 minutos de espera.`
       );
     } else if (status === 'in_progress') {
       notifyPassengerPush(
         rideObj,
-        'Transy • Viaje iniciado',
+        'Vayko • Viaje iniciado',
         `Tu viaje hacia ${getDropoffText(rideObj)} ya comenzó.`
       );
     } else if (status === 'completed') {
@@ -2175,7 +2176,7 @@ export default function App() {
       ).toFixed(2);
       notifyPassengerPush(
         rideObj,
-        'Transy • Viaje finalizado',
+        'Vayko • Viaje finalizado',
         `¡Llegaste a tu destino! Total: $${totalFare}. Ya puedes calificar a tu conductor.`
       );
       resetDriverTripMap();
@@ -2206,7 +2207,7 @@ export default function App() {
     } else {
       notifyPassengerPush(
         rideObj,
-        'Transy • Viaje cancelado por no presentación',
+        'Vayko • Viaje cancelado por no presentación',
         `Se agotaron los 5 minutos de espera. Se registró un cargo de $${fee.toFixed(2)}.`
       );
       resetDriverTripMap();
@@ -2479,7 +2480,7 @@ export default function App() {
                         className="mt-0.5 accent-[#38BDF8]"
                       />
                       <span className="text-xs text-slate-300 leading-snug">
-                        Autorizo la verificación de antecedentes (background check) y el uso de mis documentos para operar en Transy. El SSN y los datos bancarios se validarán de forma segura en Stripe Connect.
+                        Autorizo la verificación de antecedentes (background check) y el uso de mis documentos para operar en Vayko. El SSN y los datos bancarios se validarán de forma segura en Stripe Connect.
                       </span>
                     </label>
                   </div>
@@ -2739,7 +2740,7 @@ export default function App() {
     <div className="relative h-[100dvh] w-full overflow-hidden bg-[#070A0F] text-[#F8FAFC] font-sans antialiased">
       {/* Animación continua de barra de búsqueda tipo radar */}
       <style>{`
-        @keyframes transyRadarSlide {
+        @keyframes vaykoRadarSlide {
           0% {
             transform: translateX(-110%);
           }
@@ -2747,12 +2748,12 @@ export default function App() {
             transform: translateX(320%);
           }
         }
-        .transy-radar-bar {
+        .vayko-radar-bar {
           width: 38%;
           height: 100%;
           border-radius: 9999px;
           background: linear-gradient(90deg, transparent, #38bdf8, #7dd3fc, transparent);
-          animation: transyRadarSlide 1.45s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+          animation: vaykoRadarSlide 1.45s cubic-bezier(0.4, 0, 0.2, 1) infinite;
         }
       `}</style>
 
@@ -2880,7 +2881,7 @@ export default function App() {
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <span className="px-2.5 py-1 rounded-full bg-[#38BDF8]/20 border border-[#38BDF8]/40 text-[#7DD3FC] text-[11px] font-extrabold uppercase tracking-wider">
-                  {popupOfferRide.service_type || 'TRANSY'}
+                  {popupOfferRide.service_type || 'VAYKO'}
                 </span>
                 {renderPaymentBadge(popupOfferRide)}
               </div>
@@ -3189,7 +3190,7 @@ export default function App() {
 
                 {isOnline && (
                   <div className="h-1 w-full rounded-full bg-[#1F2D42] overflow-hidden">
-                    <div className="transy-radar-bar" />
+                    <div className="vayko-radar-bar" />
                   </div>
                 )}
 
