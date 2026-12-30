@@ -57,7 +57,9 @@ const formatLastSeen = (isoDate) => {
 
 export default function App() {
   const [authenticated, setAuthenticated] = useState(
-    () => localStorage.getItem('transy_admin_auth') === 'true'
+    () =>
+      localStorage.getItem('vayko_admin_auth') === 'true' ||
+      localStorage.getItem('transy_admin_auth') === 'true'
   );
   const [pinInput, setPinInput] = useState('');
   const [pinError, setPinError] = useState(false);
@@ -79,7 +81,7 @@ export default function App() {
     e.preventDefault();
     if (pinInput === ADMIN_PIN) {
       setAuthenticated(true);
-      localStorage.setItem('transy_admin_auth', 'true');
+      localStorage.setItem('vayko_admin_auth', 'true');
       setPinError(false);
     } else {
       setPinError(true);
@@ -88,6 +90,7 @@ export default function App() {
 
   const handleLogout = () => {
     setAuthenticated(false);
+    localStorage.removeItem('vayko_admin_auth');
     localStorage.removeItem('transy_admin_auth');
     setPinInput('');
     setSelectedDriverId(null);
@@ -321,7 +324,7 @@ export default function App() {
               <ShieldCheck className="w-6 h-6" />
             </div>
             <div>
-              <h1 className="text-lg font-bold tracking-wide text-white">TRANSY ADMIN</h1>
+              <h1 className="text-lg font-bold tracking-wide text-white">VAYKO ADMIN</h1>
               <p className="text-xs text-slate-400">Control operativo y métricas</p>
             </div>
           </div>
@@ -381,11 +384,11 @@ export default function App() {
         <div className="max-w-6xl mx-auto px-4 py-4 flex items-center justify-between">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-amber-500 text-slate-950 font-black flex items-center justify-center">
-              TA
+              VA
             </div>
             <div>
-              <h1 className="font-bold text-white tracking-wide">TRANSY ADMIN</h1>
-              <p className="text-xs text-emerald-400">● Conectado a Transy-prod (rides & drivers)</p>
+              <h1 className="font-bold text-white tracking-wide">VAYKO ADMIN</h1>
+              <p className="text-xs text-emerald-400">● Conectado a Vayko-prod (rides & drivers)</p>
             </div>
           </div>
 
@@ -660,7 +663,7 @@ export default function App() {
                   <div className="space-y-1.5">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="font-bold text-white">
-                        {ride.passenger_name || ride.customer_name || ride.rider_name || 'Pasajero Transy'}
+                        {ride.passenger_name || ride.customer_name || ride.rider_name || 'Pasajero Vayko'}
                       </span>
                       <span className="text-xs px-2.5 py-0.5 rounded-full bg-slate-800 text-slate-300 uppercase">
                         {ride.status || 'pending'}
