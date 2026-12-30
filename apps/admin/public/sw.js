@@ -3,15 +3,15 @@ self.addEventListener('push', (event) => {
   try {
     data = event.data ? event.data.json() : {};
   } catch {
-    data = { title: 'Transy Admin', body: event.data ? event.data.text() : 'Actualización de conductores' };
+    data = { title: 'Vayko Admin', body: event.data ? event.data.text() : 'Actualización de conductores' };
   }
 
-  const title = data.title || 'Transy Admin';
+  const title = data.title || 'Vayko Admin';
   const options = {
     body: data.body || 'Cambio en el estado o ubicación de un conductor',
     icon: '/favicon.ico',
     badge: '/favicon.ico',
-    tag: data.tag || 'transy-admin-alert',
+    tag: data.tag || 'vayko-admin-alert',
     data: { url: data.url || '/' }
   };
 
