@@ -1,6 +1,6 @@
 self.addEventListener('push', (event) => {
   let payload = {
-    title: 'TRANSY',
+    title: 'Vayko Driver',
     body: 'Tienes una actualización de viaje.',
     url: '/'
   };
@@ -18,11 +18,11 @@ self.addEventListener('push', (event) => {
   event.waitUntil(
     self.registration.showNotification(payload.title, {
       body: payload.body,
-      icon: '/icon-192.png',
-      badge: '/icon-192.png',
+      icon: '/icon.svg',
+      badge: '/icon.svg',
       vibrate: [200, 100, 200],
       data: { url: payload.url || '/' },
-      tag: payload.tag || 'transy-ride-alert',
+      tag: payload.tag || 'vayko-ride-alert',
       renotify: true
     })
   );
