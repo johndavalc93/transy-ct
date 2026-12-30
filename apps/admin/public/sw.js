@@ -9,8 +9,8 @@ self.addEventListener('push', (event) => {
   const title = data.title || 'Vayko Admin';
   const options = {
     body: data.body || 'Cambio en el estado o ubicación de un conductor',
-    icon: '/favicon.ico',
-    badge: '/favicon.ico',
+    icon: '/icon.svg',
+    badge: '/icon.svg',
     tag: data.tag || 'vayko-admin-alert',
     data: { url: data.url || '/' }
   };
