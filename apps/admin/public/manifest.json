@@ -1,0 +1,17 @@
+{
+  "name": "Vayko Admin | Panel de Control",
+  "short_name": "Vayko Admin",
+  "description": "Panel de control y monitoreo en tiempo real para Vayko",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#05070B",
+  "theme_color": "#05070B",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
