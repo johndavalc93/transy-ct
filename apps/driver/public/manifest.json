@@ -1,17 +1,23 @@
 {
-  "name": "Transy Driver",
-  "short_name": "Transy Driver",
-  "description": "App de Conductor - Traslados Privados en Connecticut",
+  "name": "Vayko Driver",
+  "short_name": "Vayko Driver",
+  "description": "Panel de conductores para viajes locales y aeropuertos en Connecticut.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#020617",
-  "theme_color": "#0ea5e9",
+  "background_color": "#070A0F",
+  "theme_color": "#070A0F",
   "orientation": "portrait",
   "icons": [
     {
-      "src": "/icon.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
       "purpose": "any maskable"
     }
   ]
