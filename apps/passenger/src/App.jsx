@@ -2487,7 +2487,7 @@ export default function App() {
   // Vista principal del pasajero: Mapa full-screen + Bottom Sheet azul oscuro
   // -------------------------------------------------------------------------
   const sheetHeightClass =
-    sheetState === 'expanded' ? 'max-h-[72dvh]' : 'max-h-[38dvh]';
+    sheetState === 'expanded' ? 'max-h-[72dvh]' : 'max-h-[44dvh]';
 
   return (
     <div className="relative h-[100dvh] w-full overflow-hidden overscroll-none bg-[#05070B] text-[#F8FAFC] font-sans">
@@ -2631,7 +2631,7 @@ export default function App() {
             <div className="w-12 h-1.5 rounded-full bg-slate-500/80" />
           </div>
 
-          <div className="overflow-y-auto overscroll-contain px-4 pt-1 pb-24 space-y-3">
+          <div className="overflow-y-auto overscroll-contain no-scrollbar px-4 pt-1 pb-28 space-y-3">
             {verifyingPayment && (
               <div className="bg-blue-950/80 border border-[#3B82F6]/50 text-blue-200 p-3 rounded-2xl text-sm flex items-center gap-2">
                 <CreditCard className="w-4 h-4 text-[#60A5FA] animate-pulse shrink-0" />
