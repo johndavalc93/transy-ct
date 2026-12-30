@@ -53,7 +53,7 @@ const WAIT_LIMIT_SECONDS = 300; // 5 minutos de espera cuando el conductor llega
 
 const PRICING_CONFIG = {
   discountVsUberLyft: 0.15, // 15% más barato que Uber/Lyft
-  platformFeeRate: 0.15,    // 15% Transy • 85% conductor
+  platformFeeRate: 0.15,    // 15% Vayko • 85% conductor
   minFare: 8.5,
 };
 
@@ -66,15 +66,15 @@ const getTierPricing = (tier, routeStats) => {
     PRICING_CONFIG.minFare,
     tier.base + routeStats.miles * tier.perMile + routeStats.minutes * tier.perMin
   );
-  const transyFare = Math.max(
+  const vaykoFare = Math.max(
     PRICING_CONFIG.minFare,
     +(marketFare * (1 - PRICING_CONFIG.discountVsUberLyft)).toFixed(2)
   );
-  const savings = Math.max(0, +(marketFare - transyFare).toFixed(2));
-  const driverEarnings = +(transyFare * (1 - PRICING_CONFIG.platformFeeRate)).toFixed(2);
+  const savings = Math.max(0, +(marketFare - vaykoFare).toFixed(2));
+  const driverEarnings = +(vaykoFare * (1 - PRICING_CONFIG.platformFeeRate)).toFixed(2);
   return {
     marketFare: +marketFare.toFixed(2),
-    transyFare,
+    vaykoFare,
     savings,
     driverEarnings,
   };
@@ -245,7 +245,7 @@ const TRANSLATIONS = {
     baseFareLabel: 'Tarifa del servicio',
     tipReceiptLabel: 'Propina al conductor',
     totalPaidLabel: 'Total',
-    iosInstallTitle: 'Instalar Transy en iPhone',
+    iosInstallTitle: 'Instalar Vayko en iPhone',
     iosInstallStep1: '1. Toca el botón Compartir en la barra inferior de Safari.',
     iosInstallStep2: '2. Desliza y selecciona "Agregar a inicio".',
     understood: 'Entendido',
@@ -310,7 +310,7 @@ const TRANSLATIONS = {
     payOnPickupBadge: 'PAGO AL ABORDAR',
     requesting: 'Solicitando...',
     confirmBtn: 'Confirmar',
-    defaultPassenger: 'Pasajero Transy',
+    defaultPassenger: 'Pasajero Vayko',
     driverCardLabel: 'Tu conductor asignado',
     tapPhotoHint: 'Toca para ampliar',
     vehiclePhotoAlt: 'Vehículo asignado',
@@ -351,21 +351,21 @@ const TRANSLATIONS = {
     refundSuccessNotice:
       'Viaje cancelado. Tu reembolso de Stripe fue solicitado correctamente.',
     smsTemplate: (name, pickup, dropoff, whenText) =>
-      `Hola, soy ${name}. Sobre mi viaje asignado en Transy (${whenText}) desde ${pickup} hasta ${dropoff}.`,
+      `Hola, soy ${name}. Sobre mi viaje asignado en Vayko (${whenText}) desde ${pickup} hasta ${dropoff}.`,
     shareTripText: ({ driverName, vehicle, plate, pickup, dropoff, mapLink }) =>
-      `Voy en camino en Transy.\nConductor: ${driverName} (${vehicle} • Placa ${plate})\nOrigen: ${pickup}\nDestino: ${dropoff}\nUbicación en vivo: ${mapLink}`,
+      `Voy en camino en Vayko.\nConductor: ${driverName} (${vehicle} • Placa ${plate})\nOrigen: ${pickup}\nDestino: ${dropoff}\nUbicación en vivo: ${mapLink}`,
     driversNearby: (n) => (n === 1 ? '1 conductor cerca' : `${n} conductores cerca`),
     tiers: [
-      { id: 'TRANSY X', name: 'TRANSY X', desc: 'Económico • 4 pasajeros', base: 4.5, perMile: 1.65, perMin: 0.25, eta: '3 min' },
-      { id: 'TRANSY XL', name: 'TRANSY XL', desc: 'SUV / Grupos • 6 pasajeros', base: 7.5, perMile: 2.35, perMin: 0.35, eta: '5 min' },
-      { id: 'TRANSY VIP', name: 'TRANSY VIP', desc: 'Ejecutivo / Aeropuertos', base: 14.0, perMile: 3.1, perMin: 0.45, eta: '8 min' }
+      { id: 'VAYKO X', name: 'VAYKO X', desc: 'Económico • 4 pasajeros', base: 4.5, perMile: 1.65, perMin: 0.25, eta: '3 min' },
+      { id: 'VAYKO XL', name: 'VAYKO XL', desc: 'SUV / Grupos • 6 pasajeros', base: 7.5, perMile: 2.35, perMin: 0.35, eta: '5 min' },
+      { id: 'VAYKO VIP', name: 'VAYKO VIP', desc: 'Ejecutivo / Aeropuertos', base: 14.0, perMile: 3.1, perMin: 0.45, eta: '8 min' }
     ],
     statuses: {
       pending: { title: 'Buscando conductor disponible...', badge: 'Buscando', color: 'text-blue-300 bg-blue-950/80 border border-blue-700/50' },
       accepted: { title: '¡Conductor asignado! En camino', badge: 'En camino', color: 'text-sky-300 bg-sky-950/80 border border-sky-700/50' },
       arrived: { title: '¡Tu conductor llegó! Te espera afuera', badge: 'En puerta', color: 'text-amber-300 bg-amber-500/20 border border-amber-400/40' },
       in_progress: { title: 'Viaje en curso hacia tu destino', badge: 'En ruta', color: 'text-blue-200 bg-blue-600/30 border border-blue-500/40' },
-      completed: { title: 'Viaje finalizado. ¡Gracias por viajar con Transy!', badge: 'Completado', color: 'text-slate-200 bg-slate-800 border border-slate-700' },
+      completed: { title: 'Viaje finalizado. ¡Gracias por viajar con Vayko!', badge: 'Completado', color: 'text-slate-200 bg-slate-800 border border-slate-700' },
       cancelled: { title: 'Viaje cancelado', badge: 'Cancelado', color: 'text-rose-300 bg-rose-500/20 border border-rose-500/30' }
     }
   },
@@ -386,7 +386,7 @@ const TRANSLATIONS = {
     baseFareLabel: 'Ride fare',
     tipReceiptLabel: 'Driver tip',
     totalPaidLabel: 'Total',
-    iosInstallTitle: 'Install Transy on iPhone',
+    iosInstallTitle: 'Install Vayko on iPhone',
     iosInstallStep1: '1. Tap the Share button at the bottom of Safari.',
     iosInstallStep2: '2. Scroll down and tap "Add to Home Screen".',
     understood: 'Got it',
@@ -451,7 +451,7 @@ const TRANSLATIONS = {
     payOnPickupBadge: 'PAY AT PICKUP',
     requesting: 'Requesting...',
     confirmBtn: 'Confirm',
-    defaultPassenger: 'Transy Passenger',
+    defaultPassenger: 'Vayko Passenger',
     driverCardLabel: 'Assigned driver',
     tapPhotoHint: 'Tap to enlarge',
     vehiclePhotoAlt: 'Assigned vehicle',
@@ -492,21 +492,21 @@ const TRANSLATIONS = {
     refundSuccessNotice:
       'Ride cancelled. Your Stripe refund has been requested.',
     smsTemplate: (name, pickup, dropoff, whenText) =>
-      `Hi, I'm ${name}. Regarding my assigned Transy ride (${whenText}) from ${pickup} to ${dropoff}.`,
+      `Hi, I'm ${name}. Regarding my assigned Vayko ride (${whenText}) from ${pickup} to ${dropoff}.`,
     shareTripText: ({ driverName, vehicle, plate, pickup, dropoff, mapLink }) =>
-      `I'm riding with Transy.\nDriver: ${driverName} (${vehicle} • Plate ${plate})\nPickup: ${pickup}\nDropoff: ${dropoff}\nLive location: ${mapLink}`,
+      `I'm riding with Vayko.\nDriver: ${driverName} (${vehicle} • Plate ${plate})\nPickup: ${pickup}\nDropoff: ${dropoff}\nLive location: ${mapLink}`,
     driversNearby: (n) => (n === 1 ? '1 driver nearby' : `${n} drivers nearby`),
     tiers: [
-      { id: 'TRANSY X', name: 'TRANSY X', desc: 'Economy • Up to 4 passengers', base: 4.5, perMile: 1.65, perMin: 0.25, eta: '3 min' },
-      { id: 'TRANSY XL', name: 'TRANSY XL', desc: 'SUV / Groups • Up to 6 passengers', base: 7.5, perMile: 2.35, perMin: 0.35, eta: '5 min' },
-      { id: 'TRANSY VIP', name: 'TRANSY VIP', desc: 'Executive / Airports', base: 14.0, perMile: 3.1, perMin: 0.45, eta: '8 min' }
+      { id: 'VAYKO X', name: 'VAYKO X', desc: 'Economy • Up to 4 passengers', base: 4.5, perMile: 1.65, perMin: 0.25, eta: '3 min' },
+      { id: 'VAYKO XL', name: 'VAYKO XL', desc: 'SUV / Groups • Up to 6 passengers', base: 7.5, perMile: 2.35, perMin: 0.35, eta: '5 min' },
+      { id: 'VAYKO VIP', name: 'VAYKO VIP', desc: 'Executive / Airports', base: 14.0, perMile: 3.1, perMin: 0.45, eta: '8 min' }
     ],
     statuses: {
       pending: { title: 'Looking for an available driver...', badge: 'Searching', color: 'text-blue-300 bg-blue-950/80 border border-blue-700/50' },
       accepted: { title: 'Driver assigned! On the way', badge: 'On the way', color: 'text-sky-300 bg-sky-950/80 border border-sky-700/50' },
       arrived: { title: 'Your driver has arrived! Waiting outside', badge: 'Arrived', color: 'text-amber-300 bg-amber-500/20 border border-amber-400/40' },
       in_progress: { title: 'Ride in progress to your destination', badge: 'In Transit', color: 'text-blue-200 bg-blue-600/30 border border-blue-500/40' },
-      completed: { title: 'Ride completed. Thank you for riding with Transy!', badge: 'Completed', color: 'text-slate-200 bg-slate-800 border border-slate-700' },
+      completed: { title: 'Ride completed. Thank you for riding with Vayko!', badge: 'Completed', color: 'text-slate-200 bg-slate-800 border border-slate-700' },
       cancelled: { title: 'Ride cancelled', badge: 'Cancelled', color: 'text-rose-300 bg-rose-500/20 border border-rose-500/30' }
     }
   }
@@ -518,7 +518,7 @@ const TRANSLATIONS = {
 export default function App() {
   // Idioma
   const [lang, setLang] = useState(() => {
-    const saved = localStorage.getItem('transy_lang');
+    const saved = localStorage.getItem('vayko_lang') || localStorage.getItem('transy_lang');
     if (saved === 'en' || saved === 'es') return saved;
     return navigator.language?.toLowerCase().startsWith('es') ? 'es' : 'en';
   });
@@ -526,7 +526,7 @@ export default function App() {
 
   const changeLang = (newLang) => {
     setLang(newLang);
-    localStorage.setItem('transy_lang', newLang);
+    localStorage.setItem('vayko_lang', newLang);
   };
 
   // Evita destello blanco del navegador al abrir el teclado en móviles
@@ -590,7 +590,7 @@ export default function App() {
   // Estado de viajes, cotización, direcciones, reloj de espera y mapa
   const [rides, setRides] = useState([]);
   const [currentRideId, setCurrentRideId] = useState(
-    () => localStorage.getItem('transy_active_ride') || null
+    () => localStorage.getItem('vayko_active_ride') || localStorage.getItem('transy_active_ride') || null
   );
   const [nowTick, setNowTick] = useState(() => Date.now());
   const [dbError, setDbError] = useState(null);
@@ -607,7 +607,11 @@ export default function App() {
   const [scheduledTime, setScheduledTime] = useState('06:00');
   const [rideScheduleMeta, setRideScheduleMeta] = useState(() => {
     try {
-      return JSON.parse(localStorage.getItem('transy_ride_schedule') || '{}');
+      return JSON.parse(
+        localStorage.getItem('vayko_ride_schedule') ||
+        localStorage.getItem('transy_ride_schedule') ||
+        '{}'
+      );
     } catch {
       return {};
     }
@@ -629,7 +633,7 @@ export default function App() {
   const [routeStats, setRouteStats] = useState(null);
   const [calculatingQuote, setCalculatingQuote] = useState(false);
   const [liveLegStats, setLiveLegStats] = useState(null);
-  const [selectedTier, setSelectedTier] = useState('TRANSY X');
+  const [selectedTier, setSelectedTier] = useState('VAYKO X');
   const [passengerName, setPassengerName] = useState('');
   const [gpsLoading, setGpsLoading] = useState(false);
 
@@ -809,7 +813,7 @@ export default function App() {
 
       L.marker([lat, lng], { icon: nearbyDriverIcon })
         .bindPopup(
-          `<div style="font-size:12px;"><strong>${drv.vehicle || 'Transy'}</strong><br/>${drv.full_name || 'Conductor'}</div>`
+          `<div style="font-size:12px;"><strong>${drv.vehicle || 'Vayko'}</strong><br/>${drv.full_name || 'Conductor'}</div>`
         )
         .addTo(nearbyDriversLayer.current);
     });
@@ -1082,7 +1086,7 @@ export default function App() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         target_role: 'driver',
-        title: 'Transy • Nueva solicitud de viaje',
+        title: 'Vayko • Nueva solicitud de viaje',
         body: `${passengerLabel}: ${fromAddr} → ${toAddr} ($${Number(fareAmount).toFixed(2)})`,
         url: '/',
         tag: `new-ride-${rideId}`
@@ -1167,7 +1171,7 @@ export default function App() {
 
           if (existing) {
             setCurrentRideId(existing.id);
-            localStorage.setItem('transy_active_ride', existing.id);
+            localStorage.setItem('vayko_active_ride', existing.id);
             window.history.replaceState({}, '', window.location.pathname);
             setVerifyingPayment(false);
             fetchRides();
@@ -1204,7 +1208,7 @@ export default function App() {
                 dropoff_lng: meta.dropoff_lng ? Number(meta.dropoff_lng) : null,
                 distance_miles: Number(meta.distance_miles || 0),
                 duration_min: Number(meta.duration_min || 0),
-                service_type: meta.service_type || 'TRANSY X',
+                service_type: meta.service_type || 'VAYKO X',
                 fare: resolvedFare,
                 status: 'pending',
                 payment_status: 'paid',
@@ -1221,10 +1225,10 @@ export default function App() {
             if (meta.when_label) {
               const updatedMeta = { ...rideScheduleMeta, [data.id]: meta.when_label };
               setRideScheduleMeta(updatedMeta);
-              localStorage.setItem('transy_ride_schedule', JSON.stringify(updatedMeta));
+              localStorage.setItem('vayko_ride_schedule', JSON.stringify(updatedMeta));
             }
             setCurrentRideId(data.id);
-            localStorage.setItem('transy_active_ride', data.id);
+            localStorage.setItem('vayko_active_ride', data.id);
             notifyDriversNewRide(
               data.id,
               resolvedPassengerName,
@@ -1909,7 +1913,7 @@ export default function App() {
   const calculatePrice = (tier) => {
     if (!hasCalculatedQuote) return null;
     const quote = getTierPricing(tier, routeStats);
-    return quote ? quote.transyFare.toFixed(2) : null;
+    return quote ? quote.vaykoFare.toFixed(2) : null;
   };
 
   const formatScheduleText = (scheduledFlag, dateVal, timeVal) => {
@@ -1978,7 +1982,7 @@ export default function App() {
       if (!pricing) {
         throw new Error(t.quotePendingHint);
       }
-      const fare = pricing.transyFare;
+      const fare = pricing.vaykoFare;
 
       if (paymentMode === 'online') {
         const controller = new AbortController();
@@ -2059,9 +2063,9 @@ export default function App() {
       if (data) {
         const updatedMeta = { ...rideScheduleMeta, [data.id]: whenLabel };
         setRideScheduleMeta(updatedMeta);
-        localStorage.setItem('transy_ride_schedule', JSON.stringify(updatedMeta));
+        localStorage.setItem('vayko_ride_schedule', JSON.stringify(updatedMeta));
         setCurrentRideId(data.id);
-        localStorage.setItem('transy_active_ride', data.id);
+        localStorage.setItem('vayko_active_ride', data.id);
         setSheetState('compact');
         setRatingStars(5);
         setSelectedTip(0);
@@ -2099,7 +2103,7 @@ export default function App() {
     if (navigator.share) {
       try {
         await navigator.share({
-          title: 'Transy Live Trip',
+          title: 'Vayko Live Trip',
           text: shareMessage
         });
         return;
@@ -2138,6 +2142,7 @@ export default function App() {
     lastBoundsRef.current = null;
     lastFittedStageRef.current = '';
     lastAlertedStageRef.current = '';
+    localStorage.removeItem('vayko_active_ride');
     localStorage.removeItem('transy_active_ride');
     if (layerGroup.current) {
       layerGroup.current.clearLayers();
@@ -2255,7 +2260,7 @@ export default function App() {
       )
     : '';
 
-  const driverInitials = (trackedRide?.driver_name || DRIVER_PROFILE.name || 'T')
+  const driverInitials = (trackedRide?.driver_name || DRIVER_PROFILE.name || 'V')
     .split(' ')
     .filter(Boolean)
     .slice(0, 2)
@@ -2284,10 +2289,10 @@ export default function App() {
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-3">
               <div className="w-11 h-11 rounded-2xl bg-[#1D4ED8] flex items-center justify-center font-black text-white text-xl shadow-lg shadow-blue-900/50">
-                T
+                V
               </div>
               <div>
-                <h1 className="text-lg font-extrabold tracking-wider text-white leading-none">TRANSY</h1>
+                <h1 className="text-lg font-extrabold tracking-wider text-white leading-none">VAYKO</h1>
                 <p className="text-xs text-blue-300/80 mt-1">{t.authSubtitle}</p>
               </div>
             </div>
@@ -2497,11 +2502,11 @@ export default function App() {
         <div className="max-w-lg mx-auto flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 bg-[#0B1220]/90 backdrop-blur-md border border-[#1E293B] px-3 py-2 rounded-full shadow-lg min-w-0">
             <div className="w-7 h-7 rounded-full bg-[#1D4ED8] flex items-center justify-center font-black text-white text-xs shrink-0">
-              T
+              V
             </div>
             <div className="min-w-0">
               <span className="font-bold tracking-wider text-xs text-white block leading-none">
-                TRANSY
+                VAYKO
               </span>
               <span className="text-xs text-blue-300/90 truncate block mt-0.5 max-w-[130px]">
                 {passengerProfile?.full_name || t.subtitle}
@@ -2736,9 +2741,9 @@ export default function App() {
                     const assignedVehiclePhoto =
                       trackedRide?.driver_vehicle_photo || DRIVER_PROFILE?.vehiclePhotoUrl || '';
                     const assignedName =
-                      trackedRide?.driver_name || DRIVER_PROFILE?.name || 'Conductor Transy';
+                      trackedRide?.driver_name || DRIVER_PROFILE?.name || 'Conductor Vayko';
                     const assignedVehicle =
-                      trackedRide?.driver_vehicle || DRIVER_PROFILE?.vehicle || 'Vehículo Transy';
+                      trackedRide?.driver_vehicle || DRIVER_PROFILE?.vehicle || 'Vehículo Vayko';
                     const assignedPlate = trackedRide?.driver_plate || '';
                     const rawPhone = String(
                       trackedRide?.driver_phone || DRIVER_PHONE || ''
@@ -3331,7 +3336,7 @@ export default function App() {
                                   ${quote.marketFare.toFixed(2)}
                                 </div>
                                 <div className="font-black text-lg text-white leading-tight">
-                                  ${quote.transyFare.toFixed(2)}
+                                  ${quote.vaykoFare.toFixed(2)}
                                 </div>
                               </div>
                             )}
@@ -3470,9 +3475,9 @@ export default function App() {
         const assignedVehiclePhoto =
           trackedRide?.driver_vehicle_photo || DRIVER_PROFILE?.vehiclePhotoUrl || '';
         const assignedName =
-          trackedRide?.driver_name || DRIVER_PROFILE?.name || 'Conductor Transy';
+          trackedRide?.driver_name || DRIVER_PROFILE?.name || 'Conductor Vayko';
         const assignedVehicle =
-          trackedRide?.driver_vehicle || DRIVER_PROFILE?.vehicle || 'Vehículo Transy';
+          trackedRide?.driver_vehicle || DRIVER_PROFILE?.vehicle || 'Vehículo Vayko';
         const assignedPlate = trackedRide?.driver_plate || '';
 
         return (
@@ -3575,7 +3580,7 @@ export default function App() {
                 <div className="bg-[#05070B] border border-[#1E293B] rounded-2xl p-4 space-y-2.5">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-bold text-[#60A5FA] uppercase">
-                      {selectedReceiptRide.service_type || 'TRANSY X'}
+                      {selectedReceiptRide.service_type || 'VAYKO X'}
                     </span>
                     <span className="text-xs text-slate-400">
                       {new Date(selectedReceiptRide.created_at).toLocaleDateString()}
@@ -3637,7 +3642,7 @@ export default function App() {
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-1.5 min-w-0">
                           <span className="text-xs font-bold text-[#60A5FA] truncate">
-                            {item.service_type || 'TRANSY'} •{' '}
+                            {item.service_type || 'VAYKO'} •{' '}
                             {new Date(item.created_at).toLocaleDateString()}
                           </span>
                           <span
